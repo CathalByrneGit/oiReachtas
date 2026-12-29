@@ -1,0 +1,265 @@
+---
+title: "Has the Dáil's Agenda Shifted? Written Questions in 2017 and 2026"
+output:
+  litedown::html_format:
+    meta:
+      css: ["@default"]
+vignette: >
+  %\VignetteIndexEntry{Has the Dáil's Agenda Shifted? Written Questions in 2017 and 2026}
+  %\VignetteEngine{litedown::vignette}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r}
+#| include = FALSE
+litedown::reactor(collapse = TRUE, comment = "#>", fig.width = 8, fig.height = 5)
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+
+res <- readRDS(system.file("extdata", "agenda-shift-results.rds", package = "oiReachtas"))
+y1 <- min(res$overall$yr); y2 <- max(res$overall$yr)
+
+# Look up a number in the saved summary (for inline text)
+ov <- function(theme, yr) round(res$overall$per1000[res$overall$theme == theme & res$overall$yr == yr], 1)
+fr <- function(frame, yr) round(res$frames_overall$pct[res$frames_overall$frame == frame & res$frames_overall$yr == yr], 1)
+cont <- function(theme, yr, group = "Continuing members") round(res$continuing$per1000[res$continuing$theme == theme & res$continuing$yr == yr & res$continuing$group == group], 1)
+```
+
+> **Note:** This article reads a saved summary, not the live API. Fetching
+> two full years of written questions takes about 8 minutes, so the summary
+> is built by `data-raw/agenda-shift.R` and shipped with the package. It was
+> built on `{r} format(res$built, "%d %B %Y")` from `{r} format(sum(res$n_questions$n), big.mark = ",")` written
+> questions (`{r} format(res$date_range$from[1])` to `{r} format(res$date_range$to[1])` and `{r} format(res$date_range$from[2])` to `{r} format(res$date_range$to[2])`).
+> Re-run the script to refresh it.
+
+## The question
+
+Politics in many countries has moved on immigration, the cost of living and
+trust in institutions. Has the Dáil moved too? And is any shift a general
+move to the right, or something narrower?
+
+Written parliamentary questions are a good place to look. A member chooses
+what to ask about, so the topics they raise are a record of what they think
+matters, and the questions cover every party and every year.
+
+This is a **prototype**, and it measures *salience* (how often a topic is
+raised), not *position* (what the member thinks about it). A question that
+asks for stricter enforcement and one that asks for more support for
+asylum seekers both count as "immigration". Section 5 looks at the framing
+of immigration questions to get a little closer to position.
+
+We compare 2017 (the 32nd Dáil) with 2026 (the 34th). Neither year is
+unusual by Irish standards, and the nine years between them include
+Brexit, the pandemic, the Ukraine war and a large rise in arrivals.
+
+## Method
+
+1. Fetch every written question for each year with `fetch_windowed(get_questions, ...)`.
+2. Remove the boilerplate before the question itself ("Deputy X asked the
+   Minister for ..."). Ministry names contain words we count: in 2026 the
+   department is called *Justice, Home Affairs and Migration*, so leaving
+   the title in makes "migration" appear to rise about sixty-fold.
+3. Attach each member's party **on the date of the question** using
+   `get_member_parties()`, so members who changed party are counted correctly.
+4. Tag each question with eight themes using keyword dictionaries
+   (listed below) and report the number of questions per 1,000 that mention each.
+
+```{r dictionaries}
+data.frame(theme = names(res$themes), pattern = unname(res$themes)) |>
+  mutate(pattern = gsub("\\|", ", ", pattern)) |>
+  knitr::kable(col.names = c("Theme", "Matches any of"))
+```
+
+Keyword matching is crude. The immigration and law-and-order dictionaries
+were checked against random samples of matched questions and looked right;
+the *equality* and *government waste* dictionaries are weaker and should be
+read as indicative only.
+
+## 1  What rose and what fell
+
+```{r overall}
+res$overall |>
+  mutate(theme = reorder(theme, per1000, FUN = function(x) x[length(x)] - x[1]), yr = factor(yr)) |>
+  ggplot(aes(per1000, theme, colour = yr)) +
+  geom_linerange(aes(xmin = lo, xmax = hi), linewidth = 1, alpha = 0.5,
+                 position = position_dodge(width = 0.5)) +
+  geom_point(size = 3, position = position_dodge(width = 0.5)) +
+  scale_colour_manual(values = c("#78909C", "#D84315"), name = NULL) +
+  labs(title = "Share of written questions mentioning each theme",
+       subtitle = "Per 1,000 questions, with 95% intervals",
+       x = "Questions per 1,000", y = NULL) +
+  theme_minimal(base_size = 12) + theme(legend.position = "top")
+```
+
+Immigration and asylum questions rose from `{r} ov("Immigration & asylum", y1)` to
+`{r} ov("Immigration & asylum", y2)` per 1,000, and cost-of-living questions
+from `{r} ov("Cost of living", y1)` to `{r} ov("Cost of living", y2)`. Both
+roughly doubled and the intervals do not overlap. The older staples of
+Dáil questioning (housing, law and order, tax and business, welfare) all
+fell as a share, which is partly because the rising themes take up room.
+
+Nothing in this chart shows a general turn to the right. Law and order, a
+classic right-leaning theme, fell.
+
+## 2  Which parties?
+
+```{r party-immigration}
+res$by_party |>
+  filter(theme == "Immigration & asylum") |>
+  mutate(party_name = reorder(party_name, per1000, FUN = max)) |>
+  ggplot(aes(per1000, party_name, colour = factor(yr))) +
+  geom_point(size = 3) +
+  scale_colour_manual(values = c("#78909C", "#D84315"), name = NULL) +
+  labs(title = "Immigration and asylum questions by party",
+       subtitle = paste0("Per 1,000 questions; parties with at least ", res$min_party_questions, " questions that year"),
+       x = "Questions per 1,000", y = NULL) +
+  theme_minimal(base_size = 12) + theme(legend.position = "top")
+```
+
+In 2017 the parties that raised immigration most were on the left
+(Independents 4 Change, People Before Profit). In 2026 the highest rates
+are among Aontú, independents and Independent Ireland, and People Before
+Profit is still well above the larger parties. Fianna Fáil, Fine Gael and
+Sinn Féin barely moved. So the rise comes from new and smaller groups, not
+from the parties already in the Dáil changing course.
+
+Another way to see it is to compare each party's share of all questions
+with its share of immigration questions:
+
+```{r ownership}
+res$ownership |>
+  pivot_longer(c(share_questions, share_immigration), names_to = "measure", values_to = "share") |>
+  mutate(measure = recode(measure, share_questions = "All questions", share_immigration = "Immigration questions"),
+         party_name = reorder(party_name, share, FUN = max)) |>
+  ggplot(aes(share, party_name, fill = measure)) +
+  geom_col(position = "dodge") +
+  facet_wrap(~yr) +
+  scale_fill_manual(values = c("#B0BEC5", "#D84315"), name = NULL) +
+  labs(title = "Who asks about immigration?",
+       x = "Share of questions (%)", y = NULL) +
+  theme_minimal(base_size = 11) + theme(legend.position = "top")
+```
+
+A party whose orange bar is longer than its grey one raises immigration
+more than its size would suggest.
+
+## 3  Is it the same people, or new ones?
+
+A shift can happen because the same members change what they ask about, or
+because different members arrive. We compare members who asked at least 40
+questions in both years (`{r} res$n_continuing` members) with everyone else.
+
+```{r continuing}
+res$continuing |>
+  filter(theme %in% c("Immigration & asylum", "Cost of living", "Law & order", "Housing")) |>
+  ggplot(aes(factor(yr), per1000, group = group, colour = group)) +
+  geom_line(linewidth = 1) + geom_point(size = 3) +
+  facet_wrap(~theme, scales = "free_y") +
+  scale_colour_manual(values = c("#D84315", "#78909C"), name = NULL) +
+  labs(title = "Same members, or new ones?", x = NULL, y = "Questions per 1,000") +
+  theme_minimal(base_size = 11) + theme(legend.position = "top")
+```
+
+Among the continuing members, immigration questions went from
+`{r} cont("Immigration & asylum", y1)` to `{r} cont("Immigration & asylum", y2)`
+per 1,000, a much bigger change than among everyone else
+(`{r} cont("Immigration & asylum", y1, "Everyone else")` to `{r} cont("Immigration & asylum", y2, "Everyone else")`).
+So the same people are asking about immigration more, not only new members
+bringing it with them. Be careful with the size of this group: it is small
+and made up of members active enough to ask 40 or more questions in each
+year, who are not a random sample of the Dáil.
+
+## 4  Economics versus social issues
+
+The question mentioned two separate axes. Salience gives a partial view of each.
+
+```{r axes}
+axes <- c("Tax & business" = "Economic", "Welfare & pensions" = "Economic", "Cost of living" = "Economic",
+          "Housing" = "Economic",
+          "Immigration & asylum" = "Social / identity", "Law & order" = "Social / identity",
+          "Equality & identity" = "Social / identity")
+res$overall |>
+  filter(theme %in% names(axes)) |>
+  mutate(axis = axes[theme]) |>
+  group_by(axis, yr) |> summarise(per1000 = sum(per1000), .groups = "drop") |>
+  mutate(yr = factor(yr)) |>
+  ggplot(aes(axis, per1000, fill = yr)) +
+  geom_col(position = "dodge") +
+  scale_fill_manual(values = c("#78909C", "#D84315"), name = NULL) +
+  labs(title = "Economic and social themes combined",
+       subtitle = "Sum of per-1,000 theme rates (a question can count in more than one theme)",
+       x = NULL, y = "Per 1,000 questions") +
+  theme_minimal(base_size = 12) + theme(legend.position = "top")
+```
+
+Within the economic group the movement is a switch from tax, business and
+welfare towards the cost of living. Within the social group the rise in
+immigration is offset by less law and order, and equality and identity
+questions are rare in both years. Measured by what members raise, there is a
+rise in immigration and in cost-of-living concerns, and not a broad move
+along either a right-wing economic or a social-conservative axis. This
+measure cannot tell you whether members hold more conservative positions.
+
+## 5  How are immigration questions framed?
+
+We split immigration questions into four overlapping frames with keyword
+dictionaries. This is a rough check on whether the *tone* of the questions
+changed.
+
+```{r frames}
+res$frames_overall |>
+  mutate(yr = factor(yr), frame = reorder(frame, pct, FUN = max)) |>
+  ggplot(aes(pct, frame, fill = yr)) +
+  geom_col(position = "dodge") +
+  scale_fill_manual(values = c("#78909C", "#D84315"), name = NULL) +
+  labs(title = "Framing of immigration questions",
+       subtitle = "Percent of immigration questions matching each frame (frames overlap)",
+       x = "Percent of immigration questions", y = NULL) +
+  theme_minimal(base_size = 12) + theme(legend.position = "top")
+```
+
+The notable change is in **cost, contracts and accountability** questions,
+from `{r} fr("Cost, contracts & accountability", y1)`% to `{r} fr("Cost, contracts & accountability", y2)`%
+of immigration questions, while questions about the **welfare and rights of
+applicants** fell from `{r} fr("Welfare & rights of applicants", y1)`% to `{r} fr("Welfare & rights of applicants", y2)`%.
+The share of **enforcement and control** questions was close to unchanged
+(`{r} fr("Enforcement & control", y1)`% and `{r} fr("Enforcement & control", y2)`%).
+
+Reading the samples below, the 2017 questions are mostly about people already
+here (direct provision conditions, English classes, the refugee crisis).
+The 2026 questions are more often about accommodation contracts, procurement
+and the cost of the system.
+
+```{r samples}
+res$samples |>
+  mutate(party_name = ifelse(is.na(party_name), "", party_name)) |>
+  knitr::kable(col.names = c("Year", "Party", "Question (random sample)"))
+```
+
+So the shift in immigration questions looks less like a demand for tougher
+enforcement than like scrutiny of the cost and management of the
+accommodation system. Independent Ireland and Aontú stand out for
+questions about cost and local impact. Whether that scrutiny is hostile or
+a routine audit cannot be told from keywords.
+
+## What this does and does not show
+
+* **It shows** that immigration and cost of living are about twice as
+  prominent in written questions as in 2017; that the rise is concentrated
+  in smaller parties and independents, and is also visible among the same
+  members; and that the main change in framing is towards cost and
+  accountability.
+* **It does not show** whether members' positions moved, because salience
+  is not position. It also cannot say whether Ireland moved with other
+  countries, which would need outside benchmarks such as manifesto coding
+  or expert surveys.
+* **Context differs** between the two years: the 2026 sample includes the
+  housing and cost-of-living pressures and the arrival of Ukrainian
+  refugees under temporary protection, none of which applied in 2017.
+* **Populism** has no standard measure in this data. The *government waste
+  and failure* theme is a weak proxy at best.
+
+Natural next steps are the same comparison for oral questions and debate
+contributions, a validated classifier for the tone of immigration
+questions, and votes on the few cross-cutting divisions.

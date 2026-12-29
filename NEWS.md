@@ -52,6 +52,12 @@
 * Retry/backoff now uses `httr2::req_retry()` (honours `Retry-After`).
 * Offline tests built from recorded API responses; GitHub Actions
   `R CMD check` workflow.
+* New `agenda-shift` article comparing written questions in 2017 and 2026
+  (immigration, cost of living, law and order and other themes, by party,
+  continuing versus new members, and the framing of immigration questions).
+  It reads a saved summary (`inst/extdata/agenda-shift-results.rds`) built by
+  `data-raw/agenda-shift.R`, because fetching two full years takes about 8
+  minutes.
 * Documentation site built with litedown (`site/_litedown.yml`, deployed to
   GitHub Pages by `.github/workflows/github-pages.yml`); the vignettes now use
   the litedown engine. The `legislative-tracking`, `voting-cohesion` and `member-profiling`
