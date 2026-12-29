@@ -3,41 +3,42 @@
 #' Retrieve Oireachtas Members Core Identity
 #'
 #' @description
-#' `get_members` fetches high-level identity data for members of the Oireachtas 
-#' (TDs and Senators). This function focuses on the "person" rather than 
+#' `get_members` fetches high-level identity data for members of the Oireachtas
+#' (TDs and Senators). This function focuses on the "person" rather than
 #' their specific political roles or historical party shifts.
 #'
 #' @details
-#' This function returns one row per unique member ID. To get a detailed 
-#' history of which parties a member belonged to or which constituencies 
+#' This function returns one row per unique member. To get a detailed
+#' history of which parties a member belonged to or which constituencies
 #' they represented over time, use [get_member_parties()].
 #'
-#' @param chamber Character. Filter by house type: `"dail"` or `"seanad"`. 
+#' @param chamber Character. Filter by house type: `"dail"` or `"seanad"`.
 #'   Default `""` returns both.
-#' @param house_no Integer. The specific sitting of the house (e.g., `33` for 
+#' @param house_no Integer. The specific sitting of the house (e.g., `33` for
 #'   the 33rd Dáil).
-#' @param date_start,date_end Character. ISO 8601 date strings (`"YYYY-MM-DD"`) 
+#' @param date_start,date_end Character. ISO 8601 date strings (`"YYYY-MM-DD"`)
 #'   to filter members active during a specific period.
-#' @param member_id Character. The unique URI or code for a specific member 
-#'   (e.g., `"/ie/oireachtas/member/id/Micheál-Martin.D.1989-07-12"`).
-#' @param party_code Character. Filter results by a specific political party 
+#' @param member_id Character. A member code (e.g.
+#'   `"Micheál-Martin.D.1989-07-12"`) or full member URI.
+#' @param party_code Character. Filter results by a specific political party
 #'   code (e.g., `"FF"`, `"FG"`, `"SF"`).
 #' @param const_code Character. Filter by constituency code.
-#' @param limit Integer. Number of records to return per request. Max 100.
+#' @param fuzzy_name_search Character. Fuzzy match on the member's name.
+#' @param limit Integer. Number of records to return per request.
 #' @param skip Integer. Number of records to skip for manual pagination.
-#' @param all_pages Logical. If `TRUE`, recursively fetches all available 
-#'   pages of data.
+#' @param all_pages Logical. If `TRUE`, fetches all available pages of data.
 #'
 #' @return A [tibble][tibble::tibble] containing:
 #' \itemize{
-#'   \item `member_id`: Unique identifier for the member.
+#'   \item `member_code`: Unique identifier for the member (also used as
+#'     `member_id` in [get_member_parties()]).
 #'   \item `full_name`: The member's full display name.
 #'   \item `first_name` / `last_name`: Separated name components.
 #'   \item `gender`: The member's gender.
+#'   \item `date_of_death`: Date of death, if applicable (`Date`).
 #'   \item `uri`: The Oireachtas Open Data API resource URI.
 #' }
 #' @export
-#' Retrieve Oireachtas Members
 get_members <- function(chamber = "",
                         house_no = NULL,
                         date_start = NULL,
@@ -49,36 +50,22 @@ get_members <- function(chamber = "",
                         limit = 50L,
                         skip = 0L,
                         all_pages = FALSE) {
-  
+
   .oir_validate_date(date_start, "date_start")
   .oir_validate_date(date_end, "date_end")
-  
-  if(!is.null(member_id) && !grepl('/ie/oireachtas/member/id',member_id)){
-    
-    
-    member_id <- file.path('/ie/oireachtas/member/id',member_id)
-    
-  }
-  
+
   params <- list(
-    chamber = if (nchar(chamber) > 0) chamber else NULL,
+    chamber = .oir_chamber_param(chamber),
     house_no = house_no,
     date_start = date_start,
     date_end = date_end,
-    member_id = member_id,
+    member_id = .oir_member_uri(member_id),
     party_code = party_code,
     const_code = const_code,
     fuzzy_name_search = fuzzy_name_search
   )
-  
-  if (all_pages) {
-    items <- .oir_get_all("/members", params, limit = limit)
-  } else {
-    resp <- .oir_get("/members", c(params, .oir_pagination(limit, skip)))
-    items <- resp$results %||% list()
-  }
-  
-  .parse_members_core(items)
+
+  .parse_members_core(.oir_fetch("/members", params, limit, skip, all_pages))
 }
 
 
@@ -96,102 +83,150 @@ get_members <- function(chamber = "",
 #' different periods of their career.
 #' 
 #' @section Data Relationship:
-#' This data can be joined to the output of [get_members()] using the 
-#' `member_id` column.
+#' This data can be joined to the output of [get_members()] using
+#' `member_id` (here) = `member_code` (there).
 #'
 #' @param chamber Character. `"dail"` or `"seanad"`.
 #' @param house_no Integer. Specific house number.
-#' @param member_id Character. Specific member URI.
+#' @param member_id Character. Member code or full member URI.
+#' @param limit Integer. Records per request.
+#' @param skip Integer. Records to skip for manual pagination.
 #' @param all_pages Logical. Whether to fetch all results across pagination.
 #'
 #' @return A [tibble][tibble::tibble] containing:
 #' \itemize{
-#'   \item `member_id`: Foreign key to the member record.
+#'   \item `member_id`: The member code (matches `member_code` in
+#'     [get_members()]).
 #'   \item `party_code` / `party_name`: Political affiliation details.
 #'   \item `constituency`: The area the member represented.
 #'   \item `chamber`: The house type (Dáil or Seanad).
 #'   \item `house_no`: The specific sitting number.
-#'   \item `start_date` / `end_date`: The validity period for this 
-#'     specific membership/party combination.
+#'   \item `start_date` / `end_date`: The validity period for this
+#'     specific membership/party combination (`Date`).
 #' }
 #' @export
-get_member_parties <- function(chamber = "", house_no = NULL, member_id = NULL, all_pages = FALSE) {
-  
-  if(!is.null(member_id) && !grepl('/ie/oireachtas/member/id',member_id)){
-    
-    
-    member_id <- file.path('/ie/oireachtas/member/id',member_id)
-  }
-  
-  # Re-uses the same logic to fetch data
-  params <- list(chamber = chamber, house_no = house_no, member_id = member_id)
-  
-  
-  
-  if (all_pages) {
-    items <- .oir_get_all("/members", params)
-  } else {
-    resp <- .oir_get("/members", params)
-    items <- resp$results %||% list()
-  }
-  
-  .parse_member_parties(items)
+get_member_parties <- function(chamber = "", house_no = NULL, member_id = NULL,
+                               limit = 50L, skip = 0L, all_pages = FALSE) {
+
+  params <- list(
+    chamber   = .oir_chamber_param(chamber),
+    house_no  = house_no,
+    member_id = .oir_member_uri(member_id)
+  )
+
+  .parse_member_parties(.oir_fetch("/members", params, limit, skip, all_pages))
 }
 
+
+#' Retrieve Each Member's Current (Most Recent) Party
+#'
+#' Convenience wrapper over [get_member_parties()] that returns **one row per
+#' member**: the party they held most recently (an open-ended spell wins over
+#' a closed one; otherwise the latest `start_date`). It makes a single paged
+#' request for the whole house rather than one per member, so it is the
+#' quickest way to attach a party to members, questions or votes.
+#'
+#' @param house_no Integer or NULL. Restrict to memberships of this house
+#'   (e.g. `33`). `NULL` considers every house a member has sat in.
+#' @param chamber Character. `"dail"` (default) or `"seanad"`.
+#' @param with_names Logical. If `TRUE`, also fetch [get_members()] and add a
+#'   `member_name` column. Default `FALSE`.
+#'
+#' @return A [tibble][tibble::tibble] with `member_id`, `party_code`,
+#'   `party_name`, `constituency`, `chamber`, `house_no`, `start_date`,
+#'   `end_date` (and `member_name` if requested). Join on `member_id`
+#'   (= `member_code` in [get_members()], `member_uri` in [get_questions()]).
+#' @export
+#'
+#' @examples
+#' \dontrun{
+#' get_current_party(house_no = 33)
+#'
+#' # Attach party to questions
+#' qs <- get_questions(date_start = "2023-01-01", date_end = "2023-01-31")
+#' dplyr::left_join(qs, get_current_party(house_no = 33),
+#'                  by = c("member_uri" = "member_id"))
+#' }
+get_current_party <- function(house_no = NULL, chamber = "dail", with_names = FALSE) {
+  pd  <- get_member_parties(chamber = chamber, house_no = house_no, all_pages = TRUE)
+  out <- .latest_party(pd, house_no)
+
+  if (isTRUE(with_names)) {
+    nm <- get_members(chamber = chamber, house_no = house_no, all_pages = TRUE)
+    nm <- nm[!duplicated(nm$member_code), ]
+    out$member_name <- nm$full_name[match(out$member_id, nm$member_code)]
+    out <- out[, c("member_id", "member_name",
+                   setdiff(names(out), c("member_id", "member_name")))]
+  }
+  out
+}
+
+#' Pick the most recent party row per member from get_member_parties() output
+#' @keywords internal
+.latest_party <- function(pd, house_no = NULL) {
+  if (nrow(pd) == 0L) return(pd)
+  if (!is.null(house_no)) pd <- pd[!is.na(pd$house_no) & pd$house_no %in% as.integer(house_no), ]
+  # Open-ended spells (end_date NA) sort as "latest"; ties broken by start_date
+  end_key <- ifelse(is.na(pd$end_date), as.numeric(Sys.Date()) + 1e6, as.numeric(pd$end_date))
+  ord <- order(pd$member_id, -end_key, -as.numeric(pd$start_date), na.last = TRUE)
+  pd  <- pd[ord, ]
+  pd[!duplicated(pd$member_id), ]
+}
 
 #' @keywords internal
 .parse_members_core <- function(items) {
   if (length(items) == 0) return(tibble::tibble())
-  
-  purrr::map_df(items, function(item) {
+
+  rows <- purrr::map(items, function(item) {
     m <- item$member
     tibble::tibble(
-      member_code     = .null_na(m$memberCode),
-      full_name     = .null_na(m$fullName),
-      first_name    = .null_na(m$firstName),
-      last_name     = .null_na(m$lastName),
-      gender        = .null_na(m$gender),
-      date_of_death = .null_na(m$dateOfDeath),
-      uri           = .null_na(m$uri)
+      member_code   = .chr(m$memberCode),
+      full_name     = .chr(m$fullName),
+      first_name    = .chr(m$firstName),
+      last_name     = .chr(m$lastName),
+      gender        = .chr(m$gender),
+      date_of_death = .date(m$dateOfDeath),
+      uri           = .chr(m$uri)
     )
   })
+  dplyr::bind_rows(rows)
 }
 
 #' @keywords internal
 .parse_member_parties <- function(items) {
   if (length(items) == 0) return(tibble::tibble())
-  
-  purrr::map_df(items, function(item) {
-    m <- item$member
-    m_id <- .null_na(m$memberCode)
-    
+
+  rows <- purrr::map(items, function(item) {
+    m    <- item$member
+    m_id <- .chr(m$memberCode)
+
     # Iterate through every membership the person has had
-    purrr::map_df(m$memberships, function(mem_wrapper) {
+    purrr::map(m$memberships, function(mem_wrapper) {
       ms <- mem_wrapper$membership
-      
-      # Extract constituency (representing) — represents may be empty
+
+      # Constituency (representing) - `represents` may be empty
       const <- if (length(ms$represents) > 0L) {
-        ms$represents[[1]]$represent$showAs %||% NA_character_
+        .chr(ms$represents[[1]]$represent$showAs)
       } else {
         NA_character_
       }
-      
-      # Iterate through every party they belonged to during THIS membership
-      purrr::map_df(ms$parties, function(p_wrapper) {
+
+      # Every party they belonged to during THIS membership
+      purrr::map(ms$parties, function(p_wrapper) {
         p <- p_wrapper$party
         tibble::tibble(
-          member_id   = m_id,
-          party_code  = .null_na(p$partyCode),
-          party_name  = .null_na(p$showAs),
+          member_id    = m_id,
+          party_code   = .chr(p$partyCode),
+          party_name   = .chr(p$showAs),
           constituency = const,
-          chamber     = .null_na(ms$house$chamberType),
-          house_no    = .null_na(ms$house$houseNo),
-          start_date  = .null_na(p$dateRange$start|>
-                                   as.Date()),
-          end_date    = .null_na(p$dateRange$end|>
-                                   as.Date(),na = as.Date(NA_character_))
+          chamber      = .chr(ms$house$chamberType),
+          house_no     = .int(ms$house$houseNo),
+          start_date   = .date(p$dateRange$start),
+          end_date     = .date(p$dateRange$end)
         )
       })
     })
   })
+
+  dplyr::bind_rows(.flatten1(.flatten1(rows)))
 }

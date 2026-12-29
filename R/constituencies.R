@@ -23,17 +23,12 @@ get_constituencies <- function(chamber = "",
                                skip = 0L,
                                all_pages = FALSE) {
   params <- list(
-    chamber    = if (nchar(chamber) > 0) chamber else NULL,
+    chamber    = .oir_chamber_param(chamber),
     house_no   = house_no,
     chamber_id = chamber_id
   )
 
-  if (all_pages) {
-    items <- .oir_get_all("/constituencies", params, limit = limit)
-  } else {
-    resp  <- .oir_get("/constituencies", c(params, .oir_pagination(limit, skip)))
-    items <- resp$results %||% list()
-  }
+  items <- .oir_fetch("/constituencies", params, limit, skip, all_pages)
 
   .parse_constituencies(items)
 }
@@ -43,14 +38,13 @@ get_constituencies <- function(chamber = "",
   if (length(items) == 0) return(tibble::tibble())
 
   rows <- purrr::map(items, function(item) {
-    c <- item$constituency %||% item
-    print(c)
+    con <- item$constituency %||% item
     tibble::tibble(
-      panel_id   = .null_na(c$uri),
-      name              = .null_na(c$showAs %||% NA_character_ ),
-      panel_type = .null_na(c$representType),
-      chamber           = .null_na(item$house$houseCode %||% NA_character_),
-      house_no          = .null_na(item$house$houseNo %||% NA_character_),
+      panel_id   = .chr(con$uri),
+      name       = .chr(con$showAs),
+      panel_type = .chr(con$representType),
+      chamber    = .chr(item$house$houseCode),
+      house_no   = .int(item$house$houseNo)
     )
   })
 

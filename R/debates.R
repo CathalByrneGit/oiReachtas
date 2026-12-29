@@ -6,20 +6,24 @@
 #'
 #' @param chamber Character. `"dail"`, `"seanad"`, or `""` for both.
 #'   Default `""`.
-#' @param house_no Integer or NULL. Specific house number. Default `NULL`.
 #' @param chamber_id Character or NULL. Full chamber URI. Default `NULL`.
+#' @param chamber_type Character or NULL. Chamber type, e.g. `"house"` or
+#'   `"committee"`. Default `NULL`.
 #' @param date_start Character or NULL. Start date (`"YYYY-MM-DD"`).
 #'   Default `NULL`.
 #' @param date_end Character or NULL. End date (`"YYYY-MM-DD"`).
 #'   Default `NULL`.
-#' @param member_id Character or NULL. Member URI to filter debates by speaker.
-#'   Default `NULL`.
+#' @param member_id Character or NULL. Member code or URI to filter debates by
+#'   speaker. Default `NULL`.
 #' @param debate_id Character or NULL. Specific debate URI. Default `NULL`.
 #' @param limit Integer. Records per page (default 50).
 #' @param skip Integer. Records to skip. Default 0.
 #' @param all_pages Logical. Fetch all pages automatically. Default `FALSE`.
 #'
-#' @return A [tibble][tibble::tibble] with one row per debate section.
+#' @return A [tibble][tibble::tibble] with one row per debate: `debate_id`,
+#'   `debate_type`, `chamber`, `house_no`, `committee_code`, `date` (`Date`),
+#'   `counts_questions`, `counts_bill`, `counts_contributor` and `formats_xml`
+#'   (pass to [get_debate_text()]).
 #' @export
 #'
 #' @examples
@@ -28,7 +32,7 @@
 #' get_debates(chamber = "dail", date_start = "2023-01-01", date_end = "2023-03-31")
 #'
 #' # Debates by a specific member
-#' get_debates(member_id = "/ie/oireachtas/member/id/MicheálMartin.D.1989-07-12")
+#' get_debates(member_id = "Micheál-Martin.D.1989-07-12")
 #' }
 get_debates <- function(chamber = "",
                         chamber_id = NULL,
@@ -45,24 +49,16 @@ get_debates <- function(chamber = "",
   .oir_validate_date(date_end, "date_end")
   
   params <- list(
-    chamber    = if (nchar(chamber) > 0) chamber else NULL,
+    chamber      = .oir_chamber_param(chamber),
     chamber_type = chamber_type,
-    chamber_id = chamber_id,
-    member_id = member_id,
-    debate_id = debate_id,
-    date_end =date_end,
-    date_start = date_start,
-    debate_id =debate_id
+    chamber_id   = chamber_id,
+    member_id    = .oir_member_uri(member_id),
+    debate_id    = debate_id,
+    date_end     = date_end,
+    date_start   = date_start
   )
-  
 
-
-  if (all_pages) {
-    items <- .oir_get_all("/debates", params, limit = limit)
-  } else {
-    resp  <- .oir_get("/debates", c(params, .oir_pagination(limit, skip)))
-    items <- resp$results %||% list()
-  }
+  items <- .oir_fetch("/debates", params, limit, skip, all_pages)
 
   .parse_debates(items)
 }
@@ -72,7 +68,7 @@ get_debates <- function(chamber = "",
 #' Returns the full record for a single debate, including format URIs that
 #' can be used to download the XML (Akoma Ntoso) transcript.
 #'
-#' @param debate_id Character. The debate URI (from `get_debates()$debate_uri`).
+#' @param debate_id Character. The debate URI (from `get_debates()$debate_id`).
 #' @param date Character. The date of the debate (`"YYYY-MM-DD"`).
 #'
 #' @return A list with full debate metadata and format URIs.
@@ -99,23 +95,19 @@ get_debate_record <- function(debate_id, date = NULL) {
   if (length(items) == 0) return(tibble::tibble())
 
   rows <- purrr::map(items, function(item) {
-    
     d <- item$debateRecord %||% item
-    
 
     tibble::tibble(
-      debate_id        = .null_na(d$uri),
-      debate_type      = .null_na(d$debateType),
-      chamber          = .null_na(d$chamber$showAs %||% d$house$showAs %||% NA_character_),
-      house_no         = .null_na(d$house$houseNo %||% NA_character_),
-      committee_code = .null_na(d$house$comitteeCode %||% NA_character_),
-      date             = .null_na(d$date),
-      counts_questions = .null_na(d$counts$questionCount %||% NA_integer_),
-      counts_bill = .null_na(d$counts$billCount %||% NA_integer_),
-      counts_countributor = .null_na(d$counts$contributorCount %||% NA_integer_),
-      
-      formats_xml      = .null_na(d$formats$xml$uri %||% NA_character_)
-      
+      debate_id          = .chr(d$uri),
+      debate_type        = .chr(d$debateType),
+      chamber            = .chr(d$chamber$showAs %||% d$house$showAs),
+      house_no           = .int(d$house$houseNo),
+      committee_code     = .chr(d$house$committeeCode),
+      date               = .date(d$date),
+      counts_questions   = .int(d$counts$questionCount),
+      counts_bill        = .int(d$counts$billCount),
+      counts_contributor = .int(d$counts$contributorCount),
+      formats_xml        = .chr(d$formats$xml$uri)
     )
   })
 

@@ -7,15 +7,21 @@
 #'   Default `NULL`.
 #' @param date_end Character or NULL. End date (`"YYYY-MM-DD"`).
 #'   Default `NULL`.
-#' @param member_id Character or NULL. Member URI of the questioner.
+#' @param member_id Character or NULL. Member code or URI of the questioner.
 #'   Default `NULL`.
 #' @param question_type Character or NULL. `"oral"` or `"written"`.
 #'   Default `NULL` (both).
+#' @param question_id Character or NULL. A specific question URI.
+#' @param question_no Integer or NULL. A specific question number.
+#' @param show_answers Logical. If `TRUE`, the answer text is returned in the
+#'   `answer` column. Default `FALSE`.
 #' @param limit Integer. Records per page (default 50).
 #' @param skip Integer. Records to skip. Default 0.
 #' @param all_pages Logical. Fetch all pages. Default `FALSE`.
 #'
-#' @return A [tibble][tibble::tibble] with one row per question.
+#' @return A [tibble][tibble::tibble] with one row per question. `member_uri`
+#'   holds the questioner's member *code* (join to `member_code` in
+#'   [get_members()] or `member_id` in [get_member_parties()]).
 #' @export
 #'
 #' @examples
@@ -25,7 +31,7 @@
 #'               date_end = "2023-01-31")
 #'
 #' # Oral questions from a specific member
-#' get_questions(member_id = "/ie/oireachtas/member/id/MaryLou.McDonald.D.2002-05-17",
+#' get_questions(member_id = "Mary-Lou-McDonald.D.2011-03-09",
 #'               question_type = "oral")
 #' }
 get_questions <- function(
@@ -47,29 +53,19 @@ get_questions <- function(
                  class = "oireachtas_invalid_param")
   }
   
-  if(!is.null(member_id) && !grepl('/ie/oireachtas/member/id',member_id)){
-    
-    
-    member_id <- file.path('/ie/oireachtas/member/id',member_id)
-  }
-  
-
   params <- list(
     date_start    = date_start,
     date_end      = date_end,
-    member_id     = member_id,
+    member_id     = .oir_member_uri(member_id),
     question_id = question_id,
     question_no = question_no,
     show_answers = if (isTRUE(show_answers)) TRUE else NULL,
-    question_type = question_type
+    # The API's filter is `qtype`; a parameter named `question_type` is
+    # silently ignored (and would return oral AND written questions).
+    qtype         = question_type
   )
 
-  if (all_pages) {
-    items <- .oir_get_all("/questions", params, limit = limit)
-  } else {
-    resp  <- .oir_get("/questions", c(params, .oir_pagination(limit, skip)))
-    items <- resp$results %||% list()
-  }
+  items <- .oir_fetch("/questions", params, limit, skip, all_pages)
 
   .parse_questions(items)
 }
@@ -79,20 +75,23 @@ get_questions <- function(
   if (length(items) == 0) return(tibble::tibble())
 
   rows <- purrr::map(items, function(item) {
-    
     q <- item$question %||% item
 
+    # The XML link may be a bare URI string or an object holding `uri`
+    xml <- q$debateSection$formats$xml
+    xml <- if (is.list(xml)) xml$uri else xml
+
     tibble::tibble(
-      question_id   = .null_na(q$questionURI %||% q$uri),
-      question_type = .null_na(q$questionType),
-      question_no   = .null_na(q$questionNumber),
-      answer    = .null_na(q$answerText),
-      date          = .null_na(q$date),
-      member_uri    = .null_na(q$by$memberCode %||% NA_character_),
-      member_name   = .null_na(q$by$showAs %||% NA_character_),
-      department    = .null_na(q$to$showAs %||% NA_character_),
-      show_as       = .null_na(q$showAs),
-      formats_xml   = .null_na(q$debateSection$formats$xml%||% NA_character_) 
+      question_id   = .chr(q$questionURI %||% q$uri),
+      question_type = .chr(q$questionType),
+      question_no   = .int(q$questionNumber),
+      answer        = .chr(q$answerText),
+      date          = .date(q$date),
+      member_uri    = .chr(q$by$memberCode),
+      member_name   = .chr(q$by$showAs),
+      department    = .chr(q$to$showAs),
+      show_as       = .chr(q$showAs),
+      formats_xml   = .chr(xml)
     )
   })
 

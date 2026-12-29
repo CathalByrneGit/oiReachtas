@@ -23,17 +23,12 @@ get_parties <- function(chamber = "",
                         skip = 0L,
                         all_pages = FALSE) {
   params <- list(
-    chamber    = if (nchar(chamber) > 0) chamber else NULL,
+    chamber    = .oir_chamber_param(chamber),
     house_no   = house_no,
     chamber_id = chamber_id
   )
 
-  if (all_pages) {
-    items <- .oir_get_all("/parties", params, limit = limit)
-  } else {
-    resp  <- .oir_get("/parties", c(params, .oir_pagination(limit, skip)))
-    items <- resp$results %||% list()
-  }
+  items <- .oir_fetch("/parties", params, limit, skip, all_pages)
 
   .parse_parties(items)
 }
@@ -43,13 +38,12 @@ get_parties <- function(chamber = "",
   if (length(items) == 0) return(tibble::tibble())
 
   rows <- purrr::map(items, function(item) {
-    p <- item
     tibble::tibble(
-      party_id   = .null_na(p$party$uri),
-      party_code = .null_na(p$party$partyCode),
-      name       = .null_na(p$party$showAs %||% p$party$name),
-      chamber    = .null_na(p$house$showAs %||% NA_character_),
-      house_no   = .null_na(p$house$houseNo %||% NA_character_)
+      party_id   = .chr(item$party$uri),
+      party_code = .chr(item$party$partyCode),
+      name       = .chr(item$party$showAs %||% item$party$name),
+      chamber    = .chr(item$house$showAs),
+      house_no   = .int(item$house$houseNo)
     )
   })
 

@@ -25,12 +25,6 @@
 #     </debate>
 #   </akomaNtoso>
 
-#' AKN 3.0 XML namespace
-#' @keywords internal
-# Updated to match your specific XML sample suffix (CSD13)
-.akn_ns <- c(akn = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0/CSD13")
-
-
 # ---------------------------------------------------------------------------
 # Public function
 # ---------------------------------------------------------------------------
@@ -45,20 +39,27 @@
 #' fragment to pass to this function.
 #'
 #' @param uri Character. Full URL **or** a fragment path (e.g.
-#'   `"/ie/oireachtas/debate/..."`) from `get_debates()$formats_xml`.
+#'   `"/ie/oireachtas/debate/..."`) from `get_debates()$formats_xml`. A vector
+#'   of URIs is allowed: transcripts are fetched in turn (with a progress bar
+#'   in interactive sessions) and row-bound, with an extra leading
+#'   `debate_uri` column identifying the source.
 #' @param by_para Logical. If `TRUE` (default) returns one row per paragraph.
 #'   If `FALSE` collapses paragraphs into a single `text` string per speech
 #'   (useful for document-level sentiment analysis).
 #' @param include_narrative Logical. Include procedural `<narrative>` elements
 #'   as rows with `speech_type = "narrative"`. Default `FALSE`.
+#' @param on_error Character. Only used when `uri` has several elements:
+#'   `"warn"` (default) skips transcripts that fail and emits one summary
+#'   warning; `"stop"` re-throws the first error.
 #'
-#' @return A [tibble][tibble::tibble] with columns:
+#' @return A [tibble][tibble::tibble] (zero rows if the transcript contains no
+#'   utterances) with columns:
 #'   \describe{
 #'     \item{`section_id`}{`debateSection` XML id attribute}
 #'     \item{`section_heading`}{Heading of the innermost containing section}
 #'     \item{`speech_no`}{Sequential speech/narrative index in the document}
 #'     \item{`speech_type`}{`"speech"`, `"question"`, `"answer"`, or `"narrative"`}
-#'     \item{`speaker_ref`}{Member code from the `by` attribute (NA for narrative)}
+#'     \item{`speaker_ref`}{Member code from the `by` attribute (NA when absent, e.g. narrative)}
 #'     \item{`speaker_uri`}{Full member URI from `<meta>/<references>` (NA if not found)}
 #'     \item{`speaker_name`}{Display name from `<from>` element or `<references>`}
 #'     \item{`para_no`}{Paragraph number within speech (NA when `by_para = FALSE`)}
@@ -77,14 +78,39 @@
 #' }
 get_debate_text <- function(uri,
                             by_para            = TRUE,
-                            include_narrative  = FALSE) {
-  if (is.null(uri) || is.na(uri) || !nzchar(uri)) {
-    rlang::abort("`uri` must be a non-empty character string",
+                            include_narrative  = FALSE,
+                            on_error           = c("warn", "stop")) {
+  on_error <- match.arg(on_error)
+  if (is.null(uri) || length(uri) == 0L || anyNA(uri) || !all(nzchar(uri))) {
+    rlang::abort("`uri` must be one or more non-empty character strings",
                  class = "oireachtas_invalid_param")
   }
 
-  xml_doc <- .oir_get_xml(uri)
-  .parse_akn(xml_doc, by_para = by_para, include_narrative = include_narrative)
+  one <- function(u) {
+    .parse_akn(.oir_get_xml(u), by_para = by_para, include_narrative = include_narrative)
+  }
+  if (length(uri) == 1L) return(one(uri))
+
+  failed <- character(0)
+  res <- vector("list", length(uri))
+  for (i in cli::cli_progress_along(uri, "Fetching transcripts")) {
+    u <- uri[i]
+    res[[i]] <- tryCatch(
+      dplyr::mutate(one(u), debate_uri = u, .before = 1L),
+      error = function(e) {
+        if (on_error == "stop") stop(e)
+        failed <<- c(failed, sprintf("%s (%s)", u, conditionMessage(e)))
+        NULL
+      }
+    )
+  }
+
+  if (length(failed) > 0L) {
+    warning(sprintf("[oiReachtas] %d of %d transcript(s) failed and were skipped:\n  %s",
+                    length(failed), length(uri), paste(failed, collapse = "\n  ")),
+            call. = FALSE)
+  }
+  dplyr::bind_rows(res)
 }
 
 # ---------------------------------------------------------------------------
@@ -97,119 +123,126 @@ get_debate_text <- function(uri,
 #' @param by_para Logical. If TRUE, returns one row per paragraph. If FALSE, collapses speech.
 #' @param include_narrative Logical. If TRUE, includes summary and narrative tags.
 #'
-#' @return A tibble with columns: section_id, section_heading, speech_no, speech_type, 
-#'         speaker_ref, speaker_uri, speaker_name, para_no, and text.
-#' @importFrom xml2 xml_find_all xml_find_first xml_attr xml_text xml_ns xml_children xml_name
-#' @importFrom dplyr bind_rows % > %
-#' @importFrom purrr map_chr map2
-#' @importFrom tibble tibble
+#' @return A tibble with columns: section_id, section_heading, speech_no, speech_type,
+#'   speaker_ref, speaker_uri, speaker_name, para_no, and text. Zero rows when
+#'   the document has no utterances.
 #' @keywords internal
 .parse_akn <- function(xml_doc, by_para = TRUE, include_narrative = FALSE) {
-  
-  # 1. Dynamic Namespace Detection
-  # Oireachtas XML often fluctuates between .../akn/3.0 and .../akn/3.0/CSD13
-  # Robust Namespace Extraction
-  all_ns <- xml2::xml_ns(xml_doc)
-  akn_uri <- as.character(all_ns[grepl("legaldocml", all_ns)])[1]
-  
-  if (is.na(akn_uri)) {
-    # Fallback if no Akoma Ntoso namespace is found
-    ns <- character(0) 
+
+  # 1. Namespace detection. Oireachtas XML fluctuates between .../akn/3.0 and
+  #    .../akn/3.0/CSD13, so read it from the document rather than hard-coding.
+  all_ns  <- xml2::xml_ns(xml_doc)
+  akn_uri <- as.character(all_ns[grepl("legaldocml", all_ns)])[1L]
+  ns      <- if (is.na(akn_uri)) {
+    rlang::abort("Document is not Akoma Ntoso (no legaldocml namespace found)",
+                 class = "oireachtas_invalid_param")
   } else {
-    ns <- c(akn = akn_uri)
+    c(akn = akn_uri)
   }
-  # 2. Build speaker lookup from <meta>/<references>
-  # Using eId because Oireachtas Akoma Ntoso uses eId for references
+
+  # Real documents use `eId`; older/simplified ones use `id`.
+  id_attr <- function(node) {
+    v <- xml2::xml_attr(node, "eId")
+    if (is.na(v)) xml2::xml_attr(node, "id") else v
+  }
+
+  # 2. Speaker lookup from <meta>/<references>/<TLCPerson>
   ref_nodes <- xml2::xml_find_all(xml_doc, ".//akn:references/akn:TLCPerson", ns)
-  
-  speaker_lookup <- if (length(ref_nodes) > 0) {
-    ids    <- xml2::xml_attr(ref_nodes, "eId")
-    hrefs  <- xml2::xml_attr(ref_nodes, "href")
-    names_ <- xml2::xml_attr(ref_nodes, "showAs")
-    
-    stats::setNames(
-      purrr::map2(hrefs, names_, ~list(uri = .x, name = .y)),
+  speaker_lookup <- list()
+  if (length(ref_nodes) > 0L) {
+    ids <- vapply(ref_nodes, id_attr, character(1))
+    speaker_lookup <- stats::setNames(
+      purrr::map2(xml2::xml_attr(ref_nodes, "href"),
+                  xml2::xml_attr(ref_nodes, "showAs"),
+                  ~list(uri = .x, name = .y)),
       ids
     )
-  } else {
-    list()
   }
-  
-  # 3. Define Utterance Types
+
+  # 3. Utterance types
   utterance_types <- c("speech", "question", "answer")
   if (include_narrative) utterance_types <- c(utterance_types, "summary", "narrative")
-  
-  # 4. Walk Sections
-  all_sections <- xml2::xml_find_all(xml_doc, ".//akn:debateSection", ns)
+
+  # 4. Walk sections. Only immediate children are inspected so nested
+  #    sections are not double-counted (each is visited on its own).
+  all_sections   <- xml2::xml_find_all(xml_doc, ".//akn:debateSection", ns)
   speech_counter <- 0L
   rows <- list()
-  
+
   for (section in all_sections) {
-    section_id      <- xml2::xml_attr(section, "eId")
-    heading_node    <- xml2::xml_find_first(section, "./akn:heading", ns)
-    
-    # Clean heading text (removes timestamp text often found inside headings)
+    section_id   <- id_attr(section)
+    heading_node <- xml2::xml_find_first(section, "./akn:heading", ns)
+
+    # Strip the timestamp text often found inside headings
     section_heading <- if (!inherits(heading_node, "xml_missing")) {
-      base_text <- xml2::xml_text(heading_node)
-      trimws(sub("\\d{2}:\\d{2}:\\d{2}.*$", "", base_text))
+      trimws(sub("\\d{2}:\\d{2}:\\d{2}.*$", "", xml2::xml_text(heading_node)))
     } else NA_character_
-    
-    # Get immediate children to avoid double-counting nested sections
-    children <- xml2::xml_children(section)
-    
-    for (child in children) {
+
+    for (child in xml2::xml_children(section)) {
       child_type <- xml2::xml_name(child)
       if (!child_type %in% utterance_types) next
-      
+
       speech_counter <- speech_counter + 1L
-      
-      # Speaker Metadata
-      by_raw  <- xml2::xml_attr(child, "by")
-      ref_key <- sub("^#", "", by_raw %||% "")
-      speaker_lu <- speaker_lookup[[ref_key]]
-      
-      # Priority: <from> tag text > Meta Lookup
+
+      by_raw     <- xml2::xml_attr(child, "by")
+      ref_key    <- sub("^#", "", by_raw)            # NA stays NA
+      speaker_lu <- if (is.na(ref_key)) NULL else speaker_lookup[[ref_key]]
+
+      # <from> text takes priority over the <references> lookup
       from_node <- xml2::xml_find_first(child, "./akn:from", ns)
       speaker_name <- if (!inherits(from_node, "xml_missing")) {
         trimws(sub(":+\\s*$", "", xml2::xml_text(from_node)))
       } else {
         speaker_lu$name %||% NA_character_
       }
-      
-      # Extract Paragraphs
+
+      # Paragraphs (fall back to the element itself for block-level text)
       para_nodes <- xml2::xml_find_all(child, "./akn:p", ns)
-      if (length(para_nodes) == 0) para_nodes <- list(child) # Handle block-level text
-      
-      if (by_para) {
-        for (idx in seq_along(para_nodes)) {
-          rows[[length(rows) + 1L]] <- tibble::tibble(
-            section_id      = section_id,
-            section_heading = section_heading,
-            speech_no       = speech_counter,
-            speech_type     = child_type,
-            speaker_ref     = ref_key,
-            speaker_uri     = speaker_lu$uri %||% NA_character_,
-            speaker_name    = speaker_name,
-            para_no         = as.integer(idx),
-            text            = trimws(xml2::xml_text(para_nodes[[idx]]))
-          )
-        }
+      para_text  <- if (length(para_nodes) == 0L) {
+        trimws(xml2::xml_text(child))
       } else {
-        rows[[length(rows) + 1L]] <- tibble::tibble(
-          section_id      = section_id,
-          section_heading = section_heading,
-          speech_no       = speech_counter,
-          speech_type     = child_type,
-          speaker_ref     = ref_key,
-          speaker_uri     = speaker_lu$uri %||% NA_character_,
-          speaker_name    = speaker_name,
-          para_no         = NA_integer_,
-          text            = paste(trimws(purrr::map_chr(para_nodes, xml2::xml_text)), collapse = "\n")
+        trimws(xml2::xml_text(para_nodes))
+      }
+
+      if (by_para) {
+        n <- length(para_text)
+        rows[[length(rows) + 1L]] <- list(
+          section_id = rep(section_id, n), section_heading = rep(section_heading, n),
+          speech_no = rep(speech_counter, n), speech_type = rep(child_type, n),
+          speaker_ref = rep(ref_key, n),
+          speaker_uri = rep(speaker_lu$uri %||% NA_character_, n),
+          speaker_name = rep(speaker_name, n),
+          para_no = seq_len(n), text = para_text
+        )
+      } else {
+        rows[[length(rows) + 1L]] <- list(
+          section_id = section_id, section_heading = section_heading,
+          speech_no = speech_counter, speech_type = child_type,
+          speaker_ref = ref_key, speaker_uri = speaker_lu$uri %||% NA_character_,
+          speaker_name = speaker_name, para_no = NA_integer_,
+          text = paste(para_text, collapse = "\n")
         )
       }
     }
   }
-  
-  if (length(rows) == 0) return(NULL)
-  dplyr::bind_rows(rows)
+
+  if (length(rows) == 0L) {
+    return(tibble::tibble(
+      section_id = character(), section_heading = character(),
+      speech_no = integer(), speech_type = character(),
+      speaker_ref = character(), speaker_uri = character(),
+      speaker_name = character(), para_no = integer(), text = character()
+    ))
+  }
+
+  # One tibble built from column vectors (much faster than a tibble per row)
+  cols <- c("section_id", "section_heading", "speech_no", "speech_type",
+            "speaker_ref", "speaker_uri", "speaker_name", "para_no", "text")
+  out <- stats::setNames(
+    lapply(cols, function(col) unlist(lapply(rows, `[[`, col), use.names = FALSE)),
+    cols
+  )
+  out$speech_no <- as.integer(out$speech_no)
+  out$para_no   <- as.integer(out$para_no)
+  tibble::as_tibble(out)
 }
