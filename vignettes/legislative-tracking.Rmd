@@ -68,7 +68,7 @@ period. We fetch the complete set — the session cache means subsequent calls
 are instant.
 
 ```{r fetch-all}
-legs_33 <- get_legislation(chamber = '32',all_pages = TRUE)
+legs_33 <- get_legislation(chamber = "/ie/oireachtas/house/dail/33", all_pages = TRUE)
 
 glimpse(legs_33)
 #> Rows: 412
@@ -348,24 +348,9 @@ final_div_id <- bill_votes |>
   slice_max(as.integer(gsub('vote_','',vote_id)), n = 1) |>
   pull(division_id)
 
-votes <- get_division_votes(final_div_id)
-
-
-votes <- bill_votes |>
-  filter(division_id == final_div_id) |>
-  select(division_id, date, member_id_ta, members_id_nil, members_id_staon) |>
-  # 1. Turn the three columns into two: 'vote_type' and 'member_ids'
-  tidyr::pivot_longer(
-    cols = starts_with("member"), 
-    names_to = "vote_type", 
-    values_to = "member_id"
-  ) |>
-  # 2. Now separate. Since it's one column, different counts don't matter.
-  tidyr::separate_longer_delim(member_id, delim = ";") |>
-  # 3. Clean up the vote_type names (optional)
-  mutate(vote_type = sub("members?_id_", "", vote_type)) |>
-  # 4. Remove any empty rows (if a vote type had no members)
-  filter(!is.na(member_id) & member_id != "")
+# One row per member vote: division_id, date, member_id, vote ("ta"/"nil"/"staon")
+votes <- get_division_votes(final_div_id) |>
+  rename(vote_type = vote)
 
 print(votes)
 votes |>

@@ -76,32 +76,23 @@ attach party and constituency metadata.
 
 # ── 12 months of written questions ──────────────────────────────────────────
 
-fetch_quarter <- function(start, end) {
-  get_questions(date_start = start, date_end = end,
-                question_type = "written", limit = 100, all_pages = TRUE)
-}
+# Long ranges are split into windows so no single query hits the API's
+# 10,000-record cap (see ?fetch_windowed).
 
-qs_raw  <- bind_rows(
-  fetch_quarter("2023-10-01", "2023-12-31"),
-  fetch_quarter("2024-01-01", "2024-03-30"),
-  fetch_quarter("2024-04-01", "2024-06-30"),
-  fetch_quarter("2024-07-01", "2024-09-30"),
-  fetch_quarter("2024-10-01", "2024-12-31")
+qs_raw <- fetch_windowed(
+  get_questions,
+  date_start    = "2023-10-01",
+  date_end      = "2024-12-31",
+  window_months = 1,
+  question_type = "written", limit = 100, all_pages = TRUE
 )
 
 # ── member roster: biographical + party/constituency ───────────────────────
 # get_members() provides names; get_member_parties() provides affiliations
 members <- get_members(chamber = "dail", house_no = 33, all_pages = TRUE) 
 
-member_ids <- members$member_code|>unique()
-
-party_details <- lapply(member_ids,\(x) get_member_parties(member_id = x))|>
-  do.call(what= rbind)
-
-current_party <- party_details|>
- filter(house_no == 33)|>
-  group_by(member_id)|>
-  filter(row_number() == 1)
+# One row per member: their most recent party (a single request for the house)
+current_party <- get_current_party(house_no = 33)
 
 
 

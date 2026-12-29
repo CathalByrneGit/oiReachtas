@@ -123,41 +123,25 @@ constituency) and compute electoral proximity.
 # Fetch in two blocks to stay within API page limits
 
 
-fetch_quarter <- function(start, end) {
-  get_questions(date_start = start, date_end = end,
-                question_type = "written", limit = 100, all_pages = TRUE)
-}
+# Long ranges are split into windows so no single query hits the API's
+# 10,000-record cap (see ?fetch_windowed).
 
-qs_2019_2021 <- bind_rows(
-  fetch_quarter("2019-01-01", "2019-03-30"),
-  fetch_quarter("2019-04-01", "2019-06-30"),
-  fetch_quarter("2019-07-01", "2019-09-30"),
-  fetch_quarter("2019-10-01", "2019-12-31"),
-  fetch_quarter("2020-01-01", "2020-03-30"),
-  fetch_quarter("2020-04-01", "2020-06-30"),
-  fetch_quarter("2020-07-01", "2020-09-30"),
-  fetch_quarter("2020-10-01", "2020-12-31"),
-  fetch_quarter("2021-01-01", "2021-03-30"),
-  fetch_quarter("2021-04-01", "2021-06-30"),
-  fetch_quarter("2021-07-01", "2021-09-30"),
-  fetch_quarter("2021-10-01", "2021-12-31")
+qs_2019_2021 <- fetch_windowed(
+  get_questions,
+  date_start    = "2019-01-01",
+  date_end      = "2021-12-31",
+  window_months = 1,
+  question_type = "written", limit = 100, all_pages = TRUE
 )
 
 
 
-qs_2022_2024  <- bind_rows(
-  fetch_quarter("2022-01-01", "2022-03-30"),
-  fetch_quarter("2022-04-01", "2022-06-30"),
-  fetch_quarter("2022-07-01", "2022-09-30"),
-  fetch_quarter("2022-10-01", "2022-12-31"),
-  fetch_quarter("2023-01-01", "2023-03-30"),
-  fetch_quarter("2023-04-01", "2023-06-30"),
-  fetch_quarter("2023-07-01", "2023-09-30"),
-  fetch_quarter("2023-10-01", "2023-12-31"),
-  fetch_quarter("2024-01-01", "2024-03-30"),
-  fetch_quarter("2024-04-01", "2024-06-30"),
-  fetch_quarter("2024-07-01", "2024-09-30"),
-  fetch_quarter("2024-10-01", "2024-12-31")
+qs_2022_2024 <- fetch_windowed(
+  get_questions,
+  date_start    = "2022-01-01",
+  date_end      = "2024-12-31",
+  window_months = 1,
+  question_type = "written", limit = 100, all_pages = TRUE
 )
 
 qs_raw <- bind_rows(qs_2019_2021, qs_2022_2024)
@@ -166,8 +150,8 @@ qs_raw <- bind_rows(qs_2019_2021, qs_2022_2024)
 members <- get_members(chamber = "dail", all_pages = TRUE) 
 
 
-party_details <- lapply(members$member_code,\(x) get_member_parties(member_id = x))|>
-  do.call(what= rbind)
+# One request for the whole house, rather than one per member
+party_details <- get_member_parties(chamber = "dail", all_pages = TRUE)
 
 member_party <- members|>
   select(member_id = member_code, member_name = full_name) |>

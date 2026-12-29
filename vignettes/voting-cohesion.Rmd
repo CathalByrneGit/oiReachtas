@@ -109,7 +109,7 @@ if (file.exists(votes_file)) {
   all_votes <- readRDS(votes_file)
 } else {
   all_votes <- divs|>
-  select(division_id, date, member_id_ta, members_id_nil, members_id_staon) |>
+  select(division_id, date, members_id_ta, members_id_nil, members_id_staon) |>
   # 1. Turn the three columns into two: 'vote_type' and 'member_ids'
   tidyr::pivot_longer(
     cols = starts_with("member"), 
@@ -339,10 +339,8 @@ Aggregating to party level makes the bloc structure immediately clear.
 ```{r party-agree}
 # Attach party labels from get_members()
 
-member_ids <- vote_num$member_id|>unique()
-
-party_details <- lapply(member_ids,\(x) get_member_parties(member_id = x))|>
-  do.call(what= rbind)
+# One request for the whole house, rather than one per member
+party_details <- get_member_parties(chamber = "dail", all_pages = TRUE)
 
 current_party <- party_details|>
   mutate(start_date = as.Date(start_date),

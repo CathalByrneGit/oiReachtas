@@ -57,10 +57,15 @@ We fetch a full calendar year of written Dáil questions. Written questions
 are preferred over oral ones for volume: there are roughly 10× more.
 
 ```{r fetch}
-qs_raw <- get_questions(
-  question_type = "written",
+# A full year exceeds the API's 10,000-record cap for a single query, so the
+# year is fetched in monthly windows.
+qs_raw <- fetch_windowed(
+  get_questions,
   date_start    = "2023-01-01",
   date_end      = "2023-12-31",
+  window_months = 1,
+  question_type = "written",
+  limit         = 100,
   all_pages     = TRUE
 )
 
@@ -443,15 +448,8 @@ profile — the share of their questions falling into each topic.
 ```{r member-party}
 members <- get_members(chamber = "dail", house_no = 33, all_pages = TRUE) 
 
-member_ids <- members$member_code|>unique()
-
-party_details <- lapply(member_ids,\(x) get_member_parties(member_id = x))|>
-  do.call(what= rbind)
-
-current_party <- party_details|>
- filter(house_no == 33)|>
-  group_by(member_id)|>
-  filter(row_number() == 1)
+# One row per member: their most recent party (a single request for the house)
+current_party <- get_current_party(house_no = 33)
 
 
 
