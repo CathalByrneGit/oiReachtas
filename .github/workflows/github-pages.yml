@@ -16,6 +16,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -26,22 +27,48 @@ jobs:
       - uses: yihui/actions/setup-r-dependencies@9d8ab284cbf53e1dfd4a9508b45b141dcd2f64ab
         with:
           dependencies: 'Depends, Imports'
-          extra-packages: litedown xfun
+          # litedown/xfun build the site; the rest are used by the articles that
+          # are executed live (legislative-tracking, voting-cohesion).
+          extra-packages: litedown xfun ggplot2 ggrepel scales tidyr
           r-universe: yihui
 
       # litedown reads the installed Rd metadata and renders the source
-      # vignettes. Their code chunks are not evaluated (they call the live
-      # API), so the Suggests used only inside them need not be installed.
+      # vignettes.
       - name: Install the package
         run: R CMD INSTALL .
 
-      - uses: yihui/actions/litedown-site@9d8ab284cbf53e1dfd4a9508b45b141dcd2f64ab
+      # Articles that opt in (legislative-tracking, voting-cohesion) execute
+      # their code against the live Oireachtas API when OIREACHTAS_LIVE=true;
+      # all others show unevaluated code.
+      - name: Build site (live articles)
+        id: live
+        continue-on-error: true
+        uses: yihui/actions/litedown-site@9d8ab284cbf53e1dfd4a9508b45b141dcd2f64ab
+        env:
+          OIREACHTAS_LIVE: 'true'
         with:
           site-dir: 'site'
           # The action always copies litedown's template playground/ in; the
           # package needs the live API, so drop it. The default cleanup is
           # extended, not replaced.
           cleanup: 'rm -f *.Rmd *.yml _* articles/*.Rmd doc/*.Rmd && rm -rf playground'
+
+      # If the API was unreachable the live build fails; rebuild with the code
+      # shown but not run, so a flaky API never blocks the docs.
+      - name: Build site (static fallback)
+        if: steps.live.outcome == 'failure'
+        uses: yihui/actions/litedown-site@9d8ab284cbf53e1dfd4a9508b45b141dcd2f64ab
+        with:
+          site-dir: 'site'
+          cleanup: 'rm -f *.Rmd *.yml _* articles/*.Rmd doc/*.Rmd && rm -rf playground'
+
+      - name: Report which build was published
+        run: |
+          if [ "${{ steps.live.outcome }}" = "failure" ]; then
+            echo "::warning::Live article build failed (API unavailable?); published static articles instead."
+          else
+            echo "Published articles with live output."
+          fi
 
       - name: Verify the homepage, reference and every article
         run: |

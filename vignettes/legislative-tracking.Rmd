@@ -12,12 +12,18 @@ vignette: >
 
 ```{r}
 #| include = FALSE
-litedown::reactor(collapse = TRUE, comment = "#>", eval = FALSE)
+# The code in this article calls the live API. It is evaluated only when the
+# site build sets OIREACHTAS_LIVE=true; `R CMD build`/`check` and ordinary
+# installs show the code without running it.
+live <- identical(Sys.getenv("OIREACHTAS_LIVE"), "true")
+litedown::reactor(collapse = TRUE, comment = "#>", eval = live)
 ```
 
-> **Note:** Every code block in this vignette makes live API calls. Run them
-> interactively in an R session with an internet connection. Results are cached
-> for one hour by default, so re-running a script is fast.
+
+> **Note:** Every code block in this article makes live API calls.
+> To run them yourself, use an R session with an internet connection.
+> `{r} if (live) paste0("On this site the code is run when the site is built, so the output below is real data fetched on ", format(Sys.Date(), "%d %B %Y"), ".")`
+> Results are cached for one hour by default, so re-running a script is fast.
 
 ## The Irish Legislative Process
 
@@ -71,20 +77,6 @@ are instant.
 legs_33 <- get_legislation(chamber = "/ie/oireachtas/house/dail/33", all_pages = TRUE)
 
 glimpse(legs_33)
-#> Rows: 412
-#> Columns: 12
-#> $ bill_id         <chr> "/ie/oireachtas/bill/2020/2", …
-#> $ bill_no         <chr> "2", "7", …
-#> $ bill_year       <chr> "2020", "2020", …
-#> $ bill_type       <chr> "Government", "Private Members'", …
-#> $ bill_status     <chr> "Enacted", "Lapsed", …
-#> $ title           <chr> "Criminal Justice (Money Laundering …", …
-#> $ title_ga        <chr> NA, NA, …
-#> $ chamber         <chr> "Dáil Éireann", "Seanad Éireann", …
-#> $ sponsor_name    <chr> "Minister for Justice", "Rónán Mullen", …
-#> $ date_introduced <chr> "2020-02-06", …
-#> $ act_no          <chr> "9", NA, …
-#> $ act_year        <chr> "2021", NA, …
 ```
 
 ---
@@ -193,10 +185,6 @@ enacted |>
     median_yrs = median(years_to_enact),
     max_yrs    = max(years_to_enact)
   )
-#> # A tibble: 1 × 4
-#>       n min_yrs median_yrs max_yrs
-#>   <int>   <int>      <dbl>   <int>
-#> 1    94       0          1       4
 ```
 
 ```{r plot-duration, fig.width=6, fig.height=4}
@@ -223,7 +211,7 @@ ggplot(enacted, aes(x = years_to_enact, fill = bill_type)) +
 ```{r top-sponsors}
 top_sponsors <- legs_33 |>
   filter(!is.na(sponsors_name)) |>
-  separate_longer_delim(sponsors_name,';')|>
+  tidyr::separate_longer_delim(sponsors_name,';')|>
   count(sponsors_name, bill_source, name = "n_bills") |>
   # Exclude generic government entries; keep individual names
   filter(!grepl("^Minister|^Government", sponsors_name)) |>
@@ -260,13 +248,6 @@ hmp <- get_legislation(bill_no = 65, bill_year = 2022)
 
 hmp |> select(title, bill_type, bill_status, sponsors_name,
               date_introduced, act_no, act_year)
-#> # A tibble: 1 × 7
-#>   title                           bill_type  bill_status sponsor_name
-#>   <chr>                           <chr>      <chr>       <chr>
-#> 1 Health (Miscellaneous Provis… Government  Enacted     Minister for Health
-#>   date_introduced act_no act_year
-#>   <chr>           <chr>  <chr>
-#> 1 2022-10-18      6      2023
 ```
 
 ### 7.2  Find debates on the bill
@@ -328,16 +309,10 @@ divs <- get_divisions(
 
 # Filter to divisions that mention the bill
 bill_votes <- divs |>
-  filter(grepl("health", title, ignore.case = TRUE))
+  filter(grepl("health", debate_title, ignore.case = TRUE))
 
 bill_votes |>
-  select(date, vote_id, title, count_ta, count_nil, count_staon)
-#> # A tibble: 4 × 6
-#>   date       division_no subject                    count_ta count_nil count_staon
-#>   <chr>            <chr> <chr>                         <chr>     <chr>       <chr>
-#> 1 2023-04-18          43 Health (Misc Provs) Bill …       77        56           0
-#> 2 2023-04-18          44 Health (Misc Provs) Bill …       79        55           0
-#> ...
+  select(date, vote_id, debate_title, count_ta, count_nil, count_staon)
 ```
 
 ### 8.1  Vote breakdown for the final stage
@@ -357,11 +332,6 @@ votes |>
   count(vote_type, name = "n_members") |>
   mutate(vote = recode(vote_type, ta = "Tá (Yes)", nil = "Níl (No)",
                        staon = "Staon (Abstain)"))
-#> # A tibble: 2 × 2
-#>   vote          n_members
-#>   <chr>             <int>
-#> 1 Tá (Yes)             77
-#> 2 Níl (No)             56
 ```
 
 ```{r plot-vote, fig.width=5, fig.height=3.5}

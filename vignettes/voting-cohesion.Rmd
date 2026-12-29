@@ -12,14 +12,20 @@ vignette: >
 
 ```{r}
 #| include = FALSE
-litedown::reactor(collapse = TRUE, comment = "#>", eval = FALSE, fig.width = 9, fig.height = 6)
+# The code in this article calls the live API. It is evaluated only when the
+# site build sets OIREACHTAS_LIVE=true; `R CMD build`/`check` and ordinary
+# installs show the code without running it.
+live <- identical(Sys.getenv("OIREACHTAS_LIVE"), "true")
+litedown::reactor(collapse = TRUE, comment = "#>", eval = live, fig.width = 9, fig.height = 6)
 ```
 
-> **Note:** All code chunks require a live internet connection.
-> Building the vote matrix for a full Dáil session requires one API call per
-> division (~800 calls for the 33rd Dáil). These are fast individually and
-> are cached for an hour, but the first full run takes a few minutes.
-> The `saveRDS()` / `readRDS()` pattern in Section 3 avoids re-downloading.
+
+> **Note:** All code chunks call the live API.
+> To run them yourself, use an R session with an internet connection.
+> `{r} if (live) paste0("On this site the code is run when the site is built, so the output below is real data fetched on ", format(Sys.Date(), "%d %B %Y"), ".")`
+> A year of divisions already carries every member's vote, so no per-division
+> requests are needed; the first full run takes about a minute (mostly the
+> party history) and is cached for an hour.
 
 ---
 
@@ -62,75 +68,56 @@ library(ggplot2)
 
 ## 2  Fetching Division Metadata
 
-We use one full calendar year (2023) to keep the initial download manageable.
+We use one full calendar year (2023, wholly within the 33rd Dáil) to keep the initial download manageable.
 The same code works for the full 33rd Dáil by removing the date filters.
 
 ```{r fetch-divisions}
 
-start_date_i <- "2024-01-01"
-
-end_date_i <- "2024-12-31"
+start_date_i <- "2023-01-01"
+end_date_i   <- "2023-12-31"
 
 divs <- get_divisions(
   chamber    = "dail",
-  date_start = "2024-01-01",
-  date_end   = "2024-12-31",
+  house_no   = 33,
+  date_start = start_date_i,
+  date_end   = end_date_i,
   all_pages  = TRUE
 )
 
 nrow(divs)
-#> [1] 512
 
 # Divisions with almost no contest (lopsided >95 %) add noise — keep them anyway
 divs |>
   select(date, division_id, subject, count_ta, count_nil) |>
   slice_head(n = 5)
-#> # A tibble: 5 × 5
-#>   date       division_no subject                           count_ta count_nil
-#>   <chr>      <chr>       <chr>                                <chr>     <chr>
-#> 1 2023-01-18 1           Order of Business                       83        49
-#> ...
 ```
 
 ---
 
 ## 3  Collecting Individual Vote Records
 
-Each division requires a separate API call. We download them all, using
-`tryCatch()` to skip any that fail, and save the result so re-runs are
-instant.
+`get_divisions()` already returns the member codes behind every Tá, Níl and
+Staon as `;`-separated columns, so no extra requests are needed. We expand them
+to one row per member vote. (For a single division,
+[`get_division_votes()`](manual/get-division-votes.html) does the same thing.)
 
 ```{r fetch-votes}
-votes_file <- "dail_votes_2023.rds"
-
-if (file.exists(votes_file)) {
-  all_votes <- readRDS(votes_file)
-} else {
-  all_votes <- divs|>
+all_votes <- divs |>
   select(division_id, date, members_id_ta, members_id_nil, members_id_staon) |>
-  # 1. Turn the three columns into two: 'vote_type' and 'member_ids'
+  # 1. Turn the three columns into two: 'vote_type' and 'member_id'
   tidyr::pivot_longer(
-    cols = starts_with("member"), 
-    names_to = "vote_type", 
+    cols = starts_with("members_id_"),
+    names_to = "vote_type",
     values_to = "member_id"
   ) |>
-  # 2. Now separate. Since it's one column, different counts don't matter.
+  # 2. Split the ';'-separated member codes into one row each
   tidyr::separate_longer_delim(member_id, delim = ";") |>
-  # 3. Clean up the vote_type names (optional)
-  mutate(vote_type = sub("members?_id_", "", vote_type)) |>
+  # 3. Clean up the vote_type names: members_id_ta -> ta
+  mutate(vote_type = sub("members_id_", "", vote_type)) |>
   # 4. Remove any empty rows (if a vote type had no members)
   filter(!is.na(member_id) & member_id != "")
-  saveRDS(all_votes, votes_file)
-}
 
 glimpse(all_votes)
-#> Rows: 77,843
-#> Columns: 5
-#> $ division_id  <chr> "/ie/oireachtas/division/dail/2023/…", …
-#> $ date         <chr> "2023-01-18", …
-#> $ member_uri   <chr> "/ie/oireachtas/member/id/…", …
-#> $ member_name  <chr> "Micheál Martin", …
-#> $ vote         <chr> "ta", "nil", …
 ```
 
 ---
@@ -173,8 +160,6 @@ vote_wide <- vote_wide |>
 
 cat("Members retained:", nrow(vote_wide), "\n")
 cat("Divisions:       ", ncol(vote_wide) - 1L, "\n")
-#> Members retained: 147
-#> Divisions:        512
 ```
 
 Convert to a plain numeric matrix for the computations that follow:
@@ -221,10 +206,6 @@ random_cohort <- sample(agree_mat|>row.names(),3)
 agree_mat[random_cohort,
           random_cohort] |>
   round(3)
-#>                   Micheál Martin Leo Varadkar Mary Lou McDonald
-#> Micheál Martin             1.000        0.941             0.231
-#> Leo Varadkar               0.941        1.000             0.228
-#> Mary Lou McDonald          0.231        0.228             1.000
 ```
 
 ---
@@ -255,10 +236,6 @@ clusters <- cutree(hc, k = k)
 # Cluster memberships
 split(names(clusters), clusters) |>
   map(head, 6)
-#> $`1`   Fine Gael, Fianna Fáil, Green core government TDs …
-#> $`2`   Sinn Féin bloc …
-#> $`3`   Labour, Social Democrats, PBP, small left parties …
-#> $`4`   Independents and regional groupings …
 ```
 
 ### 6.1  Dendrogram
@@ -402,7 +379,7 @@ ggplot(party_agree, aes(x = party_b, y = party_a, fill = mean_agreement)) +
   ) +
   scale_x_discrete(guide = guide_axis(angle = 40)) +
   labs(
-    title    = "Inter- and Intra-Party Vote Agreement (2024)",
+    title    = "Inter- and Intra-Party Vote Agreement (2023)",
     subtitle = "Diagonal = internal cohesion. Sorted by cohesion (highest first).",
     x        = NULL,
     y        = NULL
@@ -462,17 +439,6 @@ party_cohesion <- rice_per_div |>
   arrange(desc(mean_rice))
 
 party_cohesion
-#> # A tibble: 8 × 4
-#>   party_name              mean_rice median_rice n_divisions
-#>   <chr>                       <dbl>       <dbl>       <int>
-#> 1 Sinn Féin                   0.961       1.000         501
-#> 2 Fine Gael                   0.947       1.000         503
-#> 3 Fianna Fáil                 0.931       1.000         498
-#> 4 Green Party                 0.918       1.000         489
-#> 5 Labour Party                0.884       0.950         412
-#> 6 Social Democrats            0.876       0.933         394
-#> 7 People Before Profit        0.872       1.000         371
-#> 8 Independent                 0.521       0.500         502
 ```
 
 ```{r plot-rice, fig.width=7, fig.height=4.5}
@@ -512,7 +478,7 @@ rice_per_div |>
   ggplot(aes(x = party_name, y = rice, fill = party_name)) +
   geom_violin(show.legend = FALSE, alpha = 0.7, draw_quantiles = 0.5) +
   geom_jitter(width = 0.12, alpha = 0.15, size = 0.7, show.legend = FALSE) +
-  scale_fill_brewer(palette = "Set2") +
+  scale_fill_discrete() +
   scale_y_continuous(labels = scales::percent_format()) +
   scale_x_discrete(guide = guide_axis(angle = 30)) +
   labs(
@@ -564,12 +530,6 @@ rebel_rate |>
   slice_head(n = 20) |>
   select(member_name, party_name, n_votes, n_rebels, rate) |>
   mutate(rate = scales::percent(rate, accuracy = 0.1))
-#> # A tibble: 20 × 5
-#>    member_name          party_name   n_votes n_rebels rate
-#>    <chr>                <chr>          <int>    <int> <chr>
-#>  1 Noel Grealish        Independent      312      154 49.4%
-#>  2 Michael Lowry        Independent      289      142 49.1%
-#>  ...
 ```
 
 ```{r plot-rebels, fig.width=8, fig.height=6}
@@ -589,7 +549,7 @@ rebel_rate |>
   ggplot(aes(x = rate, y = member_name, fill = party_name)) +
   geom_col(width = 0.65) +
   geom_text(aes(label = label), hjust = -0.05, size = 3) +
-  scale_fill_brewer(palette = "Set2", name = "Party") +
+  scale_fill_discrete(name = "Party") +
   scale_x_continuous(
     labels = scales::percent_format(),
     expand = expansion(mult = c(0, 0.25))
@@ -636,7 +596,7 @@ ggplot(pca_df, aes(x = PC1, y = PC2,
     size  = 2.8,
     max.overlaps = 20
   ) +
-  scale_colour_brewer(palette = "Set1", name = "Party") +
+  scale_colour_discrete(name = "Party") +
   labs(
     title    = "Political Space: PCA of Dáil Division Votes (2023)",
     subtitle = sprintf("PC1 = %.1f%% of variance (government–opposition axis);\nPC2 = %.1f%% (within-bloc variation)",
@@ -686,11 +646,6 @@ as.data.frame(cross_agree) |>
   arrange(desc(agreement)) |>
   slice_head(n = 10) |>
   mutate(agreement = scales::percent(agreement, accuracy = 0.1))
-#> # A tibble: 10 × 3
-#>    govt_member        opp_member       agreement
-#>    <chr>              <chr>            <chr>
-#>  1 Barry Cowen        Alan Kelly       64.3%
-#>  2 ...
 ```
 
 ---

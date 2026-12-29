@@ -31,6 +31,10 @@
 * A fetch that reaches the API's 10,000-record cap now warns that the result is
   probably truncated.
 
+* Date arguments (`date_start`, `date_end`, `date`) now also accept `Date` and
+  `POSIXct` values, so dates from an earlier result can be passed straight back
+  in. They are sent to the API as `YYYY-MM-DD`.
+
 ## Breaking changes
 * Column renames: `member_id_ta` -> `members_id_ta` and `committeeCode` ->
   `committee_code` (divisions); `counts_countributor` -> `counts_contributor`
@@ -50,7 +54,10 @@
   `R CMD check` workflow.
 * Documentation site built with litedown (`site/_litedown.yml`, deployed to
   GitHub Pages by `.github/workflows/github-pages.yml`); the vignettes now use
-  the litedown engine.
+  the litedown engine. The `legislative-tracking` and `voting-cohesion`
+  articles are executed against the live API when the site is built
+  (`OIREACHTAS_LIVE=true`), so they show real output and plots; the site build
+  falls back to static code if the API is unreachable.
 * Vignettes use `fetch_windowed()` and `get_current_party()`.
 
 # oiReachtas 0.1.0
