@@ -28,8 +28,8 @@ jobs:
         with:
           dependencies: 'Depends, Imports'
           # litedown/xfun build the site; the rest are used by the articles that
-          # are executed live (legislative-tracking, voting-cohesion).
-          extra-packages: litedown xfun ggplot2 ggrepel scales tidyr
+          # are executed live (legislative-tracking, voting-cohesion, member-profiling).
+          extra-packages: litedown xfun ggplot2 ggrepel scales tidyr tidytext uwot patchwork stringr
           r-universe: yihui
 
       # litedown reads the installed Rd metadata and renders the source
@@ -49,7 +49,7 @@ jobs:
           echo "::notice title=curl preflight::HTTP $code | $ct | body: $body"
           Rscript -e 'm <- tryCatch({ x <- oiReachtas::get_houses(chamber = "dail", limit = 2L); paste("OK,", nrow(x), "rows") }, error = function(e) conditionMessage(e)); cat("::notice title=package preflight::", gsub("[\r\n]+", " ", m), "\n", sep = "")'
 
-      # Articles that opt in (legislative-tracking, voting-cohesion) execute
+      # Articles that opt in (legislative-tracking, voting-cohesion, member-profiling) execute
       # their code against the live Oireachtas API when OIREACHTAS_LIVE=true;
       # all others show unevaluated code.
       - name: Build site (live articles)

@@ -12,14 +12,20 @@ vignette: >
 
 ```{r}
 #| include = FALSE
-litedown::reactor(collapse = TRUE, comment = "#>", eval = FALSE, fig.width = 9, fig.height = 7)
+# The code in this article calls the live API. It is evaluated only when the
+# site build sets OIREACHTAS_LIVE=true; `R CMD build`/`check` and ordinary
+# installs show the code without running it.
+live <- identical(Sys.getenv("OIREACHTAS_LIVE"), "true")
+litedown::reactor(collapse = TRUE, comment = "#>", eval = live, fig.width = 9, fig.height = 7)
 ```
 
-> **Note:** All code chunks require a live internet connection. Fetching a
-> year of written questions typically takes 3–5 seconds (results are cached).
-> The PCA / UMAP steps run locally in milliseconds. UMAP requires the
-> **uwot** package (`install.packages("uwot")`); all other packages are in the
-> standard `oiReachtas` Suggests list.
+> **Note:** Every code block in this article makes live API calls.
+> To run them yourself, use an R session with an internet connection.
+> `{r} if (live) paste0("On this site the code is run when the site is built, so the output below is real data fetched on ", format(Sys.Date(), "%d %B %Y"), ".")`
+> This article needs the **tidytext**, **uwot**, **ggrepel**, **patchwork**
+> and **stringr** packages (`install.packages(c("tidytext", "uwot", "ggrepel", "patchwork", "stringr"))`).
+> The question corpus is one quarter of written questions, so a cold run
+> takes about a minute; results are cached for an hour.
 
 ---
 
@@ -58,51 +64,78 @@ library(ggrepel)
 library(scales)
 library(tidytext)   # TF-IDF, tokenisation
 library(tibble)
+library(uwot)       # UMAP
 
-# UMAP — install if needed: install.packages("uwot")
-library(uwot)
+# One palette for every chart, keyed by the party names the API returns
+party_colours <- c(
+  "Fianna Fáil" = "#66BB6A", "Fine Gael" = "#42A5F5", "Sinn Féin" = "#1B5E20",
+  "Labour Party" = "#EF5350", "Green Party" = "#26A69A",
+  "Social Democrats" = "#AB47BC", "People Before Profit-Solidarity" = "#D84315",
+  "Independent" = "#78909C", "Aontú" = "#8D6E63",
+  "Independents 4 Change" = "#FFB300"
+)
 ```
 
 ---
 
 ## 2  Fetch the Question Corpus
 
-We pull written questions for the most recent completed Dáil session and
-attach party and constituency metadata.
+We pull one quarter of written questions from the 33rd Dáil and attach each
+member's party and constituency. One term and one quarter keeps party
+membership unambiguous and the run fast.
 
 ```{r fetch-questions}
-
-# ── 12 months of written questions ──────────────────────────────────────────
-
 # Long ranges are split into windows so no single query hits the API's
 # 10,000-record cap (see ?fetch_windowed).
-
 qs_raw <- fetch_windowed(
   get_questions,
   date_start    = "2023-10-01",
-  date_end      = "2024-12-31",
+  date_end      = "2023-12-31",
   window_months = 1,
-  question_type = "written", limit = 100, all_pages = TRUE
+  question_type = "written", limit = 500, all_pages = TRUE
 )
 
-# ── member roster: biographical + party/constituency ───────────────────────
-# get_members() provides names; get_member_parties() provides affiliations
-members <- get_members(chamber = "dail", house_no = 33, all_pages = TRUE) 
-
 # One row per member: their most recent party (a single request for the house)
-current_party <- get_current_party(house_no = 33)
+current_party <- get_current_party(house_no = 33) |>
+  distinct(member_id, .keep_all = TRUE)
 
-
-
-
-# Keep only the fields we need and join member metadata
-# member_name in questions == full_name / showAs display string
+# Keep the fields we need and join member metadata
 qs <- qs_raw |>
-  select(member_name,member_uri, show_as, department) |>
+  select(member_name, member_uri, show_as, department) |>
   left_join(current_party, by = c("member_uri" = "member_id")) |>
   filter(!is.na(member_name), !is.na(show_as), nchar(show_as) > 5)
 
-glimpse(qs)
+# One row per member, used for every join below
+members_clean <- qs |>
+  distinct(member_name, .keep_all = TRUE) |>
+  select(member_name, party_name, constituency)
+
+cat(nrow(qs), "questions from", n_distinct(qs$member_name), "members\n")
+```
+
+### 2.1  Irish-language questions
+
+Some questions are tabled in Irish. English stop-word lists cannot handle
+them, so function words such as *agus* and *aire* would dominate every
+fingerprint and the PCA below would mostly measure which language a member
+writes in. We set Irish-language questions aside and analyse the English
+ones.
+
+```{r irish}
+irish_pattern <- "d['’]fhiafraigh|\\b(agus|cén|cad|den|don|an tAire|na hAirí)\\b"
+is_irish <- grepl(irish_pattern, qs$show_as, ignore.case = TRUE)
+
+cat(sprintf("Set aside %d Irish-language questions (%.1f%%).\n",
+            sum(is_irish), 100 * mean(is_irish)))
+
+qs <- qs[!is_irish, ]
+
+# Members with only a handful of questions give unstable fingerprints
+active <- count(qs, member_name) |> filter(n >= 15) |> pull(member_name)
+qs <- filter(qs, member_name %in% active)
+members_clean <- filter(members_clean, member_name %in% active)
+
+cat(nrow(qs), "English questions from", length(active), "members\n")
 ```
 
 ---
@@ -123,7 +156,11 @@ oireachtas_stops <- tibble(word = c(
   "matter", "matters", "support", "supports", "service", "services",
   "scheme", "schemes", "regard", "relevant", "area", "areas",
   "funding", "ensure", "provide", "policy", "policies", "report",
-  "request", "asked", "stated", "confirm", "outlined"
+  "request", "asked", "stated", "confirm", "outlined",
+  # question boilerplate that otherwise shows up as a "signature"
+  "extent", "achievements", "continues", "respect", "separately", "figure",
+  "updates", "update", "direction", "interdepartmental", "raising",
+  "address", "papers", "schedule", "relate", "related", "result"
 ))
 
 # Create a "black list" of all names (first, middle, and last)
@@ -138,24 +175,15 @@ tidy_qs <- qs |>
   unnest_tokens(word, show_as) |>
   anti_join(stop_words,       by = "word") |>
   anti_join(oireachtas_stops, by = "word") |>
-  filter(nchar(word) > 2, !grepl("^[0-9]+$", word))|>
-  filter(!word %in% name_words) 
+  filter(nchar(word) > 2, !grepl("[0-9]", word)) |>
+  filter(!word %in% name_words)
 
 member_tfidf <- tidy_qs |>
   count(member_name, word, name = "n") |>
   bind_tf_idf(term = word, document = member_name, n = n)
 
-
-
-# Filter your TF-IDF results using that list
-tidy_tfidf <- member_tfidf |>
-  # Remove words that are part of any TD's name
-  filter(!word %in% name_words) |> 
-  group_by(member_name) |>
-  slice_max(tf_idf, n = 10) |>
-  ungroup()
 # Top-5 signature terms per member (their "shot chart")
-tidy_tfidf |>
+member_tfidf |>
   group_by(member_name) |>
   slice_max(tf_idf, n = 5, with_ties = FALSE) |>
   ungroup() |>
@@ -168,8 +196,16 @@ tidy_tfidf |>
 Before individual profiling, see which terms most distinguish each party.
 
 ```{r party-vocab}
+# Only words used by at least five different members: otherwise a party's
+# "vocabulary" is just one member's one-off topic.
+shared_vocab <- tidy_qs |>
+  distinct(member_name, word) |>
+  count(word) |>
+  filter(n >= 5) |>
+  pull(word)
+
 party_tfidf <- tidy_qs |>
-  filter(!word %in% name_words) |> 
+  filter(word %in% shared_vocab, !is.na(party_name)) |>
   count(party_name, word, name = "n") |>
   bind_tf_idf(term = word, document = party_name, n = n)
 
@@ -182,11 +218,7 @@ party_tfidf |>
   geom_col(show.legend = FALSE) +
   facet_wrap(~party_name, scales = "free_y", ncol = 3) +
   scale_y_reordered() +
-  scale_fill_manual(values = c(
-    "FF" = "#66BB6A", "FG" = "#42A5F5", "SF" = "#4CAF50",
-    "Lab" = "#EF5350", "GP" = "#26A69A", "SD" = "#AB47BC",
-    "PBP" = "#FF7043", "Ind" = "#78909C"
-  ), na.value = "#BDBDBD") +
+  scale_fill_manual(values = party_colours, na.value = "#BDBDBD") +
   labs(
     title    = "Party political vocabulary",
     subtitle = "Top TF-IDF terms per party — what distinguishes each party's questions",
@@ -244,8 +276,8 @@ domain_lookup <- imap_dfr(domains, ~ tibble(word = .x, domain = .y))
 
 # Score each member per domain
 member_domains <- tidy_qs |>
-  filter(!word %in% name_words) |> 
-  inner_join(domain_lookup, by = "word") |>
+  # a word can belong to two domains (e.g. "disability"), so many-to-many is intended
+  inner_join(domain_lookup, by = "word", relationship = "many-to-many") |>
   count(member_name, domain, name = "domain_n") |>
   group_by(member_name) |>
   mutate(domain_pct = domain_n / sum(domain_n) * 100) |>
@@ -253,7 +285,7 @@ member_domains <- tidy_qs |>
 
 # Summary: which domains dominate for each party?
 member_domains |>
-  left_join(select(qs, member_name, party_name) |> distinct(), by = "member_name") |>
+  left_join(members_clean, by = "member_name") |>
   group_by(party_name, domain) |>
   summarise(mean_pct = mean(domain_pct), .groups = "drop") |>
   slice_max(mean_pct, n = 3, by = party_name) |>
@@ -296,8 +328,8 @@ plot_member_radar <- function(member, colour = "#42A5F5") {
 
 # ── Example: compare two members side by side ───────────────────────────────
 # Replace with any names returned by get_members()
-p1 <- plot_member_radar("Mary Lou McDonald", colour = "#4CAF50")
-p2 <- plot_member_radar("Cian O'Callaghan",    colour = "#66BB6A")
+p1 <- plot_member_radar("Mary Lou McDonald", colour = party_colours[["Sinn Féin"]])
+p2 <- plot_member_radar("Cian O'Callaghan",  colour = party_colours[["Social Democrats"]])
 
 # Combine with patchwork if available, otherwise print individually
 if (requireNamespace("patchwork", quietly = TRUE)) {
@@ -313,21 +345,18 @@ if (requireNamespace("patchwork", quietly = TRUE)) {
 ## 5  Political Map — PCA Projection
 
 We cast the TF-IDF scores into a **member × term** matrix and apply PCA.
-The first two principal components typically correspond to:
-
-* **PC1** — a government/opposition axis (usually explains 15–25 % of variance)
-* **PC2** — a urban-activist vs. rural-traditionalist axis
+Each principal component is a direction in vocabulary space that separates
+members from one another. Which direction it is depends on the corpus, so
+we read the **loadings** (the terms that define each component) rather than
+assume a left–right or government–opposition meaning.
 
 This is the political equivalent of projecting players into a 2D "skill
 space" using advanced metrics.
 
 ```{r pca-matrix}
 # ── Wide matrix: rows = members, columns = terms ────────────────────────────
-# We use TF-IDF score; keep only terms appearing for ≥ 3 members (sparsity)
-common_terms <- member_tfidf |>
-  count(word) |>
-  filter(n >= 3) |>
-  pull(word)
+# We use TF-IDF score; keep only terms used by ≥ 5 members (sparsity)
+common_terms <- shared_vocab
 
 member_mat <- member_tfidf |>
   filter(word %in% common_terms) |>
@@ -373,7 +402,7 @@ tibble(
   theme_minimal()
 ```
 
-```{r}
+```{r pc1-loadings}
 # Get the "loadings" (how much each word contributes to the PC)
 loadings <- as.data.frame(pca_res$rotation) |>
   rownames_to_column("word")
@@ -390,21 +419,9 @@ print(pc1_top)
 
 ```{r pca-map}
 
-members_clean <- qs|>
-  group_by(member_uri)|>
-  filter(row_number() == 1)|>
-  select(member_name,member_uri,party_name,constituency)
 # PC scores + party labels
 pca_scores <- as_tibble(pca_res$x[, 1:4], rownames = "member_name") |>
   left_join(members_clean, by = "member_name")
-
-# Party palette
-party_colours <- c(
-  "Fianna Fáil"  = "#66BB6A", "Fine Gael" = "#42A5F5", "Sinn Féin" = "#4CAF50",
-  "Labour Party" = "#EF5350", "Green Party" = "#26A69A", "Social Democrats" = "#AB47BC",
-  "People Before Profit-Solidarity" = "#FF7043", "Independent" = "#78909C","Aontú" = "pink",
-  "Independents 4 Change" = "purple"
-)
 
 ggplot(pca_scores, aes(PC1, PC2, colour = party_name, label = member_name)) +
   geom_point(size = 2.5, alpha = 0.85) +
@@ -412,9 +429,9 @@ ggplot(pca_scores, aes(PC1, PC2, colour = party_name, label = member_name)) +
   scale_colour_manual(values = party_colours, na.value = "#BDBDBD") +
   labs(
     title    = "Dáil members — political map (question-based PCA)",
-    subtitle = "PC1 ≈ Irish-English Questions · PC2 ≈ government–opposition axis",
+    subtitle = "Each point is a member; distance reflects difference in question vocabulary",
     x        = "PC1", y = "PC2", colour = "Party",
-    caption  = "Source: Oireachtas Open Data API — written questions 2024"
+    caption  = "Source: Oireachtas Open Data API — written questions, Q4 2023"
   ) +
   theme_minimal(base_size = 11) +
   theme(legend.position = "right")
@@ -422,25 +439,34 @@ ggplot(pca_scores, aes(PC1, PC2, colour = party_name, label = member_name)) +
 
 ### 5.1  What drives each axis?
 
-Inspect the **loadings** to understand what PC1 and PC2 actually measure.
+The terms with the largest loadings show what each component actually
+measures.
 
 ```{r pca-loadings}
 loadings <- as_tibble(pca_res$rotation[, 1:2], rownames = "word")
 
-# Top 15 terms pulling in each direction
-bind_rows(
-  slice_min(loadings, PC2, n = 15) |> mutate(direction = "← PC2 (govt end)"),
-  slice_max(loadings, PC2, n = 15) |> mutate(direction = "→ PC2 (oppo end)")
-) |>
-  mutate(word = reorder(word, PC1)) |>
-  ggplot(aes(PC1, word, fill = direction)) +
-  geom_col() +
-  scale_fill_manual(values = c("← PC2 (govt end)" = "#42A5F5",
-                               "→ PC2 (oppo end)" = "#EF5350")) +
-  labs(title = "PC2 loadings — what defines the main axis?",
-       x = "Loading", y = NULL, fill = NULL) +
+loadings |>
+  pivot_longer(c(PC1, PC2), names_to = "pc", values_to = "loading") |>
+  group_by(pc) |>
+  slice_max(abs(loading), n = 12, with_ties = FALSE) |>
+  ungroup() |>
+  mutate(word = reorder_within(word, loading, pc)) |>
+  ggplot(aes(loading, word, fill = loading > 0)) +
+  geom_col(show.legend = FALSE) +
+  facet_wrap(~pc, scales = "free_y") +
+  scale_y_reordered() +
+  labs(title = "What defines each principal component?",
+       subtitle = "Terms with the largest absolute loadings",
+       x = "Loading", y = NULL) +
   theme_minimal(base_size = 11)
 ```
+
+A component dominated by a cluster of related terms usually points to a
+*template*: a batch of near-identical questions tabled by several members of
+one party (here, staffing questions about headcount, posts and WTE). That is
+a real pattern in the data, but it describes tabling habits rather than
+ideology. This is why the text-based left–right score in section 9 is only
+illustrative.
 
 ---
 
@@ -476,13 +502,14 @@ ggplot(umap_df, aes(UMAP1, UMAP2, colour = party_name, label = member_name)) +
     title    = "Dáil members — UMAP projection (cosine distance on question TF-IDF)",
     subtitle = "Proximity = similar question portfolio; colour = party",
     x = "UMAP 1", y = "UMAP 2", colour = "Party",
-    caption  = "Source: Oireachtas Open Data API — written questions 2024"
+    caption  = "Source: Oireachtas Open Data API — written questions, Q4 2023"
   ) +
   theme_minimal(base_size = 11)
 ```
-"Analytical Note: When profiling members, it is vital to strip out names from the corpus. Without this, the UMAP may cluster members by their first names (e.g., a 'Michael' cluster) rather than their policy positions."
+> **Analytical note:** strip member names from the corpus before building
+> the matrix. Otherwise the map can cluster members by shared first names
+> (a "Michael" cluster) rather than by what they ask about.
 
-Key Insight: After stripping out procedural noise and member names, the UMAP projection reveals a clear Ideological vs. Administrative divide. The proximity between Sinn Féin and the Social Democrats highlights a shared legislative focus, while the dispersion of Government backbenchers reflects the broad, multi-departmental nature of constituency-based questioning.
 ---
 
 ## 7  Member Archetypes — K-Means Clustering
@@ -534,7 +561,31 @@ cluster_df |>
 
 ### 7.1  Name the archetypes
 
-Inspect each cluster's top TF-IDF terms to assign a descriptive label.
+Each archetype is labelled automatically with the two policy domains its
+members ask about *more than the other clusters do* (from the radar in
+section 4); the plot below shows
+the vocabulary behind each cluster.
+
+```{r archetype-labels}
+archetype_labels <- member_domains |>
+  left_join(select(cluster_df, member_name, archetype), by = "member_name") |>
+  group_by(archetype, domain) |>
+  summarise(share = mean(domain_pct), .groups = "drop") |>
+  # over-representation: share relative to the average across all clusters
+  group_by(domain) |>
+  mutate(lift = share - mean(share)) |>
+  group_by(archetype) |>
+  slice_max(lift, n = 2, with_ties = FALSE) |>
+  summarise(top = paste(domain, collapse = " + "), .groups = "drop") |>
+  mutate(label = paste0(archetype, ": ", top)) |>
+  (\(d) setNames(d$label, d$archetype))()
+
+# A cluster with no domain-tagged questions keeps a plain label
+missing <- setdiff(levels(cluster_df$archetype), names(archetype_labels))
+archetype_labels[missing] <- paste("Archetype", missing)
+
+print(unname(archetype_labels[order(names(archetype_labels))]))
+```
 
 ```{r archetype-names}
 # Average TF-IDF per cluster per word
@@ -553,15 +604,11 @@ archetype_terms |>
   ggplot(aes(mean_tfidf, word, fill = archetype)) +
   geom_col(show.legend = FALSE) +
   facet_wrap(~archetype, scales = "free_y", ncol = 3,
-             labeller = as_labeller(c(
-               "1" = "Archetype 1", "2" = "Archetype 2",
-               "3" = "Archetype 3", "4" = "Archetype 4",
-               "5" = "Archetype 5", "6" = "Archetype 6"
-             ))) +
+             labeller = as_labeller(archetype_labels)) +
   scale_y_reordered() +
   labs(
     title    = "Member archetypes — defining vocabulary",
-    subtitle = "Mean TF-IDF per cluster; label each archetype from these terms",
+    subtitle = "Mean TF-IDF per cluster",
     x        = "Mean TF-IDF", y = NULL
   ) +
   theme_minimal(base_size = 10)
@@ -574,7 +621,7 @@ umap_df |>
   ggplot(aes(UMAP1, UMAP2, colour = archetype, label = member_name)) +
   geom_point(size = 3, alpha = 0.85) +
   geom_text_repel(size = 2.4, max.overlaps = 16, segment.colour = "grey70") +
-  scale_colour_brewer(palette = "Set2") +
+  scale_colour_discrete(labels = archetype_labels) +
   labs(
     title    = "Member archetypes on the UMAP map",
     x = "UMAP 1", y = "UMAP 2", colour = "Archetype"
@@ -612,7 +659,7 @@ find_comps <- function(member, n = 5) {
 
 # ── Example: find comps for two members ─────────────────────────────────────
 find_comps("Mary Lou McDonald")
-find_comps("Leo Varadkar")
+find_comps("Richard Boyd Barrett")
 ```
 
 ### 8.1  Full similarity network (top comps per member)
@@ -660,12 +707,11 @@ ggplot() +
 
 ## 9  Left–Right Positioning
 
-Two complementary approaches; combining them gives a more robust score.
-
-### 9.1  Text-based left–right score
-
-We score each question word as *left-leaning* or *right-leaning* using a
-small seed dictionary and compute a net score per member.
+A crude text-based left–right score: we tag each question word as
+*left-leaning* or *right-leaning* using a small seed dictionary and take the
+net score per member. This is an illustration of the method, not a validated
+measure: a short seed list picks up topic as much as ideology. For a
+vote-based position see the *Voting Cohesion* article.
 
 ```{r lr-text}
 left_words  <- c("equality", "workers", "union", "welfare", "public",
@@ -704,49 +750,6 @@ lr_scores_text |>
   theme(axis.text.y = element_text(size = 7))
 ```
 
-### 9.2  Vote-based left–right score (PC1 from divisions)
-
-Cross-reference with the vote-based axis computed in the *Voting Cohesion*
-vignette.  Load a saved RDS or recompute here:
-
-```{r lr-votes}
-# Assumes you have run the voting-cohesion vignette and saved:
-#   saveRDS(vote_pca_scores, "data/vote_pca_scores.rds")
-# Adjust path as needed.
-
-vote_pc1 <- tryCatch(
-  readRDS("data/vote_pca_scores.rds") |>
-    select(member_name, lr_vote = PC1),
-  error = function(e) {
-    message("Vote PCA scores not found. Run the voting-cohesion vignette first.")
-    NULL
-  }
-)
-
-if (!is.null(vote_pc1)) {
-  # Compare text-based vs vote-based positioning
-  combined_lr <- lr_scores_text |>
-    inner_join(vote_pc1, by = "member_name") |>
-    left_join(select(members, member_name, party), by = "member_name")
-
-  ggplot(combined_lr, aes(lr_vote, lr_text, colour = party,
-                          label = member_name)) +
-    geom_point(size = 2.5, alpha = 0.85) +
-    geom_text_repel(size = 2.4, max.overlaps = 15) +
-    geom_smooth(method = "lm", se = TRUE, colour = "grey40",
-                linetype = "dashed") +
-    scale_colour_manual(values = party_colours, na.value = "#BDBDBD") +
-    labs(
-      title    = "Text-based vs vote-based left–right positioning",
-      subtitle = "Strong correlation validates both measures",
-      x        = "Vote PC1 (govt → opposition)",
-      y        = "Text LR score (left → right)",
-      colour   = "Party"
-    ) +
-    theme_minimal(base_size = 11)
-}
-```
-
 ---
 
 ## 10  The Member Scouting Card
@@ -755,7 +758,10 @@ Bringing it all together: a single function that prints a full member profile
 — archetype, top terms, domain radar, political position, and five comps.
 
 ```{r scouting-card}
-member_scouting_card <- function(member, archetype_labels = NULL) {
+# Show "—" for a missing value
+or_dash <- function(x) if (length(x) && !is.na(x[1])) x[1] else "—"
+
+member_scouting_card <- function(member, labels = archetype_labels) {
   # ── sanity check ──────────────────────────────────────────────────────────
   if (!member %in% rownames(member_mat)) {
     stop("Member '", member, "' not found in the question corpus.")
@@ -768,13 +774,12 @@ member_scouting_card <- function(member, archetype_labels = NULL) {
 
   # Metadata
   meta <- members_clean |> filter(member_name == member)
-  cat("  Party:          ", meta$party_name %||% "—", "\n")
-  cat("  Constituency:   ", meta$constituency %||% "—", "\n")
+  cat("  Party:          ", or_dash(meta$party_name), "\n")
+  cat("  Constituency:   ", or_dash(meta$constituency), "\n")
 
   # Archetype
   arch <- cluster_df |> filter(member_name == member) |> pull(archetype)
-  arch_label <- if (!is.null(archetype_labels)) archetype_labels[arch] else
-                paste("Archetype", arch)
+  arch_label <- unname(labels[as.character(arch)])
   cat("  Archetype:      ", arch_label, "\n\n")
 
   # Top 8 TF-IDF terms
@@ -786,15 +791,19 @@ member_scouting_card <- function(member, archetype_labels = NULL) {
 
   # Political position
   lr <- lr_scores_text |> filter(member_name == member) |> pull(lr_text)
-  pos_label <- case_when(
-    lr < -0.3 ~ "Left",
-    lr < -0.1 ~ "Centre-left",
-    lr <  0.1 ~ "Centre",
-    lr <  0.3 ~ "Centre-right",
-    TRUE      ~ "Right"
-  )
-  cat("  Political position (text-based):", pos_label,
-      sprintf("(score: %.3f)\n\n", lr))
+  if (length(lr) == 0) {
+    cat("  Political position (text-based): no left/right seed words used\n\n")
+  } else {
+    pos_label <- case_when(
+      lr < -0.3 ~ "Left",
+      lr < -0.1 ~ "Centre-left",
+      lr <  0.1 ~ "Centre",
+      lr <  0.3 ~ "Centre-right",
+      TRUE      ~ "Right"
+    )
+    cat("  Political position (text-based):", pos_label,
+        sprintf("(score: %.3f)\n\n", lr))
+  }
 
   # Top-3 policy domains
   top_domains <- member_domains |>
@@ -812,7 +821,7 @@ member_scouting_card <- function(member, archetype_labels = NULL) {
   for (i in seq_len(nrow(comps))) {
     cat(sprintf("    %d. %-30s [%s] sim = %.3f\n",
                 i, comps$comp[i],
-                comps$party_name[i] %||% "—",
+                or_dash(comps$party_name[i]),
                 comps$similarity[i]))
   }
   cat("\n")
@@ -830,16 +839,16 @@ member_scouting_card <- function(member, archetype_labels = NULL) {
   ))
 }
 
-# Null-coalescing operator (base R doesn't have one)
-`%||%` <- function(a, b) if (!is.null(a) && length(a) && !is.na(a[1])) a else b
-
 # ── Run examples ─────────────────────────────────────────────────────────────
 member_scouting_card("Mary Lou McDonald")
 member_scouting_card("Peadar Tóibín")
 ```
-## TF-IDF captures "Signals": It correctly identified Peadar Tóibín's specific campaign for transparency in ministerial travel.
 
- **Context Matters:** Without proper stop-word filtering, an "Accountability Activist" (who asks about travel costs) can look like a "Socialist" because they both use the language of government oversight.
+> **Reading the card:** signature terms show what is *distinctive* about a
+> member's questions, not what they ask about most (the radar does that).
+> Both depend on the stop-word lists, so check the terms before reading
+> anything into a label.
+
 ---
 
 ## 11  Extending to Debate Transcripts

@@ -54,7 +54,7 @@
   `R CMD check` workflow.
 * Documentation site built with litedown (`site/_litedown.yml`, deployed to
   GitHub Pages by `.github/workflows/github-pages.yml`); the vignettes now use
-  the litedown engine. The `legislative-tracking` and `voting-cohesion`
+  the litedown engine. The `legislative-tracking`, `voting-cohesion` and `member-profiling`
   articles are executed against the live API when the site is built
   (`OIREACHTAS_LIVE=true`), so they show real output and plots; the site build
   falls back to static code if the API is unreachable.
