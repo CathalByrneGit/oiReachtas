@@ -16,6 +16,7 @@ export(get_parties)
 export(get_questions)
 export(oir_cache_clear)
 export(oir_cache_info)
+importFrom(jsonlite,fromJSON)
 importFrom(rlang,
   "%||%",
   abort

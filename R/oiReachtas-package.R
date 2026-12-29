@@ -68,6 +68,7 @@
 ## usethis namespace: start
 #' @importFrom rlang abort `%||%`
 #' @importFrom stats setNames
+#' @importFrom jsonlite fromJSON
 ## usethis namespace: end
 NULL
 
