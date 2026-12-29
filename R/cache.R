@@ -7,7 +7,20 @@
 #' [get_debates()], [get_debate_text()], etc. make network requests.
 #' Its lifetime is controlled by `options(oiReachtas.cache_max_age = 3600)`
 #' (default 1 hour). Set to `0` before loading the package to disable caching
-#' entirely.
+#' entirely (`oir_cache_clear()` is then a no-op).
+#'
+#' @section Persistent (disk) cache:
+#' By default the cache lives in memory and is lost when R restarts. For slow
+#' multi-year pulls, set a directory *before loading the package* and cached
+#' responses will survive restarts:
+#'
+#' ```r
+#' options(oiReachtas.cache_dir = "~/.cache/oiReachtas")
+#' library(oiReachtas)
+#' ```
+#'
+#' The same `oiReachtas.cache_max_age` applies to the disk cache, so
+#' entries older than that are refetched.
 #'
 #' @return Invisibly `NULL`.
 #' @export
