@@ -160,7 +160,13 @@ oireachtas_stops <- tibble(word = c(
   # question boilerplate that otherwise shows up as a "signature"
   "extent", "achievements", "continues", "respect", "separately", "figure",
   "updates", "update", "direction", "interdepartmental", "raising",
-  "address", "papers", "schedule", "relate", "related", "result"
+  "address", "papers", "schedule", "relate", "related", "result",
+  # place names: constituency casework, not policy position
+  "carlow", "cavan", "clare", "cork", "donegal", "dublin", "galway", "kerry",
+  "kildare", "kilkenny", "laois", "leitrim", "limerick", "longford", "louth",
+  "mayo", "meath", "monaghan", "offaly", "roscommon", "sligo", "tipperary",
+  "waterford", "westmeath", "wexford", "wicklow", "letterkenny", "macroom",
+  "castlebar", "nenagh", "fingal", "bishopstown", "glasheen"
 ))
 
 # Create a "black list" of all names (first, middle, and last)
@@ -604,7 +610,7 @@ archetype_terms |>
   ggplot(aes(mean_tfidf, word, fill = archetype)) +
   geom_col(show.legend = FALSE) +
   facet_wrap(~archetype, scales = "free_y", ncol = 3,
-             labeller = as_labeller(archetype_labels)) +
+             labeller = as_labeller(\(x) vapply(archetype_labels[x], \(l) paste(strwrap(l, 32), collapse = "\n"), ""))) +
   scale_y_reordered() +
   labs(
     title    = "Member archetypes — defining vocabulary",
