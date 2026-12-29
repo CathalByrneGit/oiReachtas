@@ -37,6 +37,18 @@ jobs:
       - name: Install the package
         run: R CMD INSTALL .
 
+      # Diagnostic: shows (as run annotations) whether the Oireachtas API is
+      # reachable from this runner and what it returns, via curl and via the
+      # package itself. Never fails the build.
+      - name: API preflight
+        continue-on-error: true
+        run: |
+          code=$(curl -s -m 30 -A "oiReachtas R package" -D /tmp/h -o /tmp/b -w "%{http_code}" "https://api.oireachtas.ie/v1/houses?limit=1" || echo "curl-failed")
+          ct=$(grep -i '^content-type' /tmp/h 2>/dev/null | tr -d '\r' | head -1)
+          body=$(head -c 160 /tmp/b 2>/dev/null | tr '\n\r' '  ')
+          echo "::notice title=curl preflight::HTTP $code | $ct | body: $body"
+          Rscript -e 'm <- tryCatch({ x <- oiReachtas::get_houses(chamber = "dail", limit = 2L); paste("OK,", nrow(x), "rows") }, error = function(e) conditionMessage(e)); cat("::notice title=package preflight::", gsub("[\r\n]+", " ", m), "\n", sep = "")'
+
       # Articles that opt in (legislative-tracking, voting-cohesion) execute
       # their code against the live Oireachtas API when OIREACHTAS_LIVE=true;
       # all others show unevaluated code.

@@ -50,6 +50,7 @@
   req <- httr2::request(url)
   req <- httr2::req_user_agent(req, .oireachtas_ua)
   req <- httr2::req_timeout(req, timeout)
+  req <- httr2::req_headers(req, Accept = "application/json, text/xml, */*;q=0.1")
   if (length(params) > 0L) {
     req <- httr2::req_url_query(req, !!!params, .multi = "comma")
   }
@@ -103,7 +104,35 @@
 .oir_get_raw <- function(endpoint, params = list()) {
   resp <- .oir_perform(paste0(.oireachtas_base_url, endpoint), params)
   .oir_check_response(resp)
-  httr2::resp_body_json(resp)
+  .oir_parse_json(resp)
+}
+
+#' Parse a JSON response body, failing clearly when it is not JSON
+#'
+#' A 2xx response that is not JSON (for example an HTML bot-protection or
+#' maintenance page served in front of the API) would otherwise surface as an
+#' opaque httr2 content-type error. The message is kept to a single line so it
+#' stays readable in CI annotations.
+#' @keywords internal
+.oir_parse_json <- function(resp) {
+  tryCatch(
+    httr2::resp_body_json(resp),
+    error = function(e) {
+      body <- tryCatch(httr2::resp_body_string(resp), error = function(e2) "")
+      snippet <- substr(gsub("\\s+", " ", body), 1L, 150L)
+      rlang::abort(
+        sprintf(
+          "Oireachtas API returned a non-JSON response [HTTP %d, %s]: %s",
+          httr2::resp_status(resp),
+          httr2::resp_content_type(resp) %||% "unknown content type",
+          if (nzchar(snippet)) snippet else "(empty body)"
+        ),
+        class         = "oireachtas_api_error",
+        status        = httr2::resp_status(resp),
+        response_body = body
+      )
+    }
+  )
 }
 
 # ---------------------------------------------------------------------------

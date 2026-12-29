@@ -101,3 +101,19 @@ test_that("API errors carry status and response_body", {
   expect_equal(err$response_body$message, "bad")
   expect_match(conditionMessage(err), "HTTP 400")
 })
+
+test_that("a non-JSON 200 response raises a clear, single-line oireachtas_api_error", {
+  httr2::local_mocked_responses(function(req) {
+    httr2::response(status_code = 200L,
+                    headers = list(`content-type` = "text/html"),
+                    body = charToRaw("<html>\n<body>Request blocked.\n  Please enable JavaScript</body></html>"))
+  })
+  err <- tryCatch(oiReachtas:::.oir_get_raw("/houses"), error = identity)
+  expect_s3_class(err, "oireachtas_api_error")
+  expect_equal(err$status, 200L)
+  msg <- conditionMessage(err)
+  expect_match(msg, "non-JSON response")
+  expect_match(msg, "text/html")
+  expect_match(msg, "Request blocked")
+  expect_false(grepl("\n", msg, fixed = TRUE))   # single line for CI annotations
+})
