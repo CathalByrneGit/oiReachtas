@@ -95,3 +95,29 @@ test_that(".oir_get_all warns when the API's 10,000-record cap is reached", {
   expect_warning(r <- .oir_get_all("/x", limit = 5000L), "truncated")
   expect_length(r, 10000L)
 })
+
+test_that("dates may be passed as Date/POSIXct and are sent as ISO strings", {
+  expect_equal(.oir_validate_date(as.Date("2023-01-15")), "2023-01-15")
+  expect_equal(.oir_validate_date(as.POSIXct("2023-01-15 10:00:00", tz = "UTC")), "2023-01-15")
+  expect_error(.oir_validate_date(as.Date(NA)), class = "oireachtas_invalid_date")
+  expect_error(.oir_validate_date(as.Date(c("2023-01-01", "2023-01-02"))),
+               class = "oireachtas_invalid_date")
+
+  captured <- NULL
+  local_mocked_bindings(.oir_get = function(endpoint, params) {
+    captured <<- params
+    list(results = list())
+  })
+  get_debates(date_start = as.Date("2021-08-27"), date_end = as.Date("2021-12-31"))
+  expect_equal(captured$date_start, "2021-08-27")
+  expect_equal(captured$date_end, "2021-12-31")
+  get_questions(date_start = as.Date("2021-08-27"))
+  expect_equal(captured$date_start, "2021-08-27")
+})
+
+test_that("fetch_windowed accepts Date bounds", {
+  fn <- function(date_start, date_end, ...) tibble::tibble(s = date_start, e = date_end)
+  r <- fetch_windowed(fn, as.Date("2023-01-01"), as.Date("2023-04-30"), window_months = 2)
+  expect_equal(r$s, c("2023-01-01", "2023-03-01"))
+  expect_equal(r$e, c("2023-02-28", "2023-04-30"))
+})

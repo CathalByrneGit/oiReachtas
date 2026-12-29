@@ -2,11 +2,13 @@
 % Please edit documentation in R/utils.R
 \name{.oir_validate_date}
 \alias{.oir_validate_date}
-\title{Validate a \code{YYYY-MM-DD} date string (format \emph{and} calendar validity)}
+\title{Validate a date argument and return it as a \code{YYYY-MM-DD} string}
 \usage{
 .oir_validate_date(date, arg_name = "date")
 }
 \description{
-Validate a \code{YYYY-MM-DD} date string (format \emph{and} calendar validity)
+Accepts a \code{YYYY-MM-DD} string (checked for calendar validity) or a single
+\code{Date}/\code{POSIXt}, so dates taken from earlier results can be passed straight
+back in. Returns the normalised string invisibly (\code{NULL} stays \code{NULL}).
 }
 \keyword{internal}

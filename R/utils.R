@@ -210,16 +210,23 @@
   list(limit = as.integer(limit), skip = as.integer(skip))
 }
 
-#' Validate a `YYYY-MM-DD` date string (format *and* calendar validity)
+#' Validate a date argument and return it as a `YYYY-MM-DD` string
+#'
+#' Accepts a `YYYY-MM-DD` string (checked for calendar validity) or a single
+#' `Date`/`POSIXt`, so dates taken from earlier results can be passed straight
+#' back in. Returns the normalised string invisibly (`NULL` stays `NULL`).
 #' @keywords internal
 .oir_validate_date <- function(date, arg_name = "date") {
   if (is.null(date)) return(invisible(NULL))
+  if (inherits(date, c("Date", "POSIXt")) && length(date) == 1L && !is.na(date)) {
+    return(invisible(format(as.Date(date), "%Y-%m-%d")))
+  }
   ok <- is.character(date) && length(date) == 1L && !is.na(date) &&
     grepl("^\\d{4}-\\d{2}-\\d{2}$", date) &&
     !is.na(as.Date(date, format = "%Y-%m-%d", optional = TRUE))
   if (!ok) {
     rlang::abort(
-      paste0("`", arg_name, "` must be a valid date in YYYY-MM-DD format, got: ",
+      paste0("`", arg_name, "` must be a valid date in YYYY-MM-DD format (or a Date), got: ",
              paste(format(date), collapse = ", ")),
       class = "oireachtas_invalid_date"
     )
@@ -404,8 +411,8 @@ fetch_windowed <- function(fetch_fn,
                            on_error = c("warn", "stop"),
                            ...) {
   on_error <- match.arg(on_error)
-  .oir_validate_date(date_start, "date_start")
-  .oir_validate_date(date_end,   "date_end")
+  date_start <- .oir_validate_date(date_start, "date_start")
+  date_end   <- .oir_validate_date(date_end,   "date_end")
 
   if (!is.numeric(window_months) || length(window_months) != 1L ||
       is.na(window_months) || window_months < 1) {

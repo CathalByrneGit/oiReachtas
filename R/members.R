@@ -51,9 +51,8 @@ get_members <- function(chamber = "",
                         skip = 0L,
                         all_pages = FALSE) {
 
-  .oir_validate_date(date_start, "date_start")
-  .oir_validate_date(date_end, "date_end")
-
+  date_start <- .oir_validate_date(date_start, "date_start")
+  date_end <- .oir_validate_date(date_end, "date_end")
   params <- list(
     chamber = .oir_chamber_param(chamber),
     house_no = house_no,

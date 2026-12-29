@@ -45,9 +45,8 @@ get_questions <- function(
                           limit = 50L,
                           skip = 0L,
                           all_pages = FALSE) {
-  .oir_validate_date(date_start, "date_start")
-  .oir_validate_date(date_end, "date_end")
-
+  date_start <- .oir_validate_date(date_start, "date_start")
+  date_end <- .oir_validate_date(date_end, "date_end")
   if (!is.null(question_type) && !question_type %in% c("oral", "written")) {
     rlang::abort("`question_type` must be 'oral', 'written', or NULL",
                  class = "oireachtas_invalid_param")

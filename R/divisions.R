@@ -51,9 +51,8 @@ get_divisions <- function(chamber = "",
                           limit = 50L,
                           skip = 0L,
                           all_pages = FALSE) {
-  .oir_validate_date(date_start, "date_start")
-  .oir_validate_date(date_end, "date_end")
-
+  date_start <- .oir_validate_date(date_start, "date_start")
+  date_end <- .oir_validate_date(date_end, "date_end")
   chamber <- .oir_chamber_param(chamber)
 
   # The /divisions endpoint silently ignores `house_no`. With a chamber we can

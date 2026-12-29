@@ -45,9 +45,8 @@ get_debates <- function(chamber = "",
                         skip = 0L,
                         all_pages = FALSE) {
   
-  .oir_validate_date(date_start, "date_start")
-  .oir_validate_date(date_end, "date_end")
-  
+  date_start <- .oir_validate_date(date_start, "date_start")
+  date_end <- .oir_validate_date(date_end, "date_end")
   params <- list(
     chamber      = .oir_chamber_param(chamber),
     chamber_type = chamber_type,
@@ -80,8 +79,7 @@ get_debates <- function(chamber = "",
 #' get_debate_record(debates$debate_id[1])
 #' }
 get_debate_record <- function(debate_id, date = NULL) {
-  .oir_validate_date(date, "date")
-
+  date <- .oir_validate_date(date, "date")
   params <- list(
     debate_id  = debate_id,
     date       = date
