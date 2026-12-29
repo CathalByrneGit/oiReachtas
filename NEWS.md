@@ -47,7 +47,10 @@
   requests.
 * Retry/backoff now uses `httr2::req_retry()` (honours `Retry-After`).
 * Offline tests built from recorded API responses; GitHub Actions
-  `R CMD check` and pkgdown workflows.
+  `R CMD check` workflow.
+* Documentation site built with litedown (`site/_litedown.yml`, deployed to
+  GitHub Pages by `.github/workflows/github-pages.yml`); the vignettes now use
+  the litedown engine.
 * Vignettes use `fetch_windowed()` and `get_current_party()`.
 
 # oiReachtas 0.1.0

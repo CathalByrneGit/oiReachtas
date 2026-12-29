@@ -29,8 +29,10 @@ Suggests:
     jsonlite (>= 1.7.0),
     testthat (>= 3.1.0),
     withr (>= 2.4.0),
+    forcats,
     knitr,
-    rmarkdown,
+    litedown,
+    patchwork,
     ggplot2 (>= 3.4.0),
     tidytext (>= 0.4.0),
     topicmodels (>= 0.2.0),
@@ -41,7 +43,7 @@ Suggests:
     slider (>= 0.2.0),
     stringr (>= 1.5.0),
     lubridate (>= 1.9.0)
-VignetteBuilder: knitr
+VignetteBuilder: litedown
 Config/testthat/edition: 3
 URL: https://github.com/CathalByrneGit/oiReachtas,
     https://cathalbyrnegit.github.io/oiReachtas/

@@ -1,20 +1,18 @@
 ---
 title: "Constituency vs National Focus: Classifying TD Questions"
-output: rmarkdown::html_vignette
+output:
+  litedown::html_format:
+    meta:
+      css: ["@default"]
 vignette: >
   %\VignetteIndexEntry{Constituency vs National Focus: Classifying TD Questions}
-  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEngine{litedown::vignette}
   %\VignetteEncoding{UTF-8}
 ---
 
-```{r setup, include=FALSE}
-knitr::opts_chunk$set(
-  collapse   = TRUE,
-  comment    = "#>",
-  eval       = FALSE,
-  fig.width  = 8,
-  fig.height = 5
-)
+```{r}
+#| include = FALSE
+litedown::reactor(collapse = TRUE, comment = "#>", eval = FALSE, fig.width = 8, fig.height = 5)
 ```
 
 Irish TDs carry a dual mandate. As members of the national legislature they are expected to scrutinise government policy, propose legislation, and debate issues of broad public concern. At the same time, each TD is elected by a specific constituency and faces constant pressure to act as a local ombudsman — securing funding for a local road, raising concerns about a rural GP surgery, or flagging the closure of a post office in a named townland.

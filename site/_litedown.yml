@@ -1,0 +1,23 @@
+# Replaces litedown's template _litedown.yml, so it repeats the template's own
+# settings (footer include, numbered sections) as well as the additions below.
+site:
+  # No webR playground: every function calls the live Oireachtas API over
+  # HTTPS, which an in-browser R session cannot reliably do (CORS/sockets).
+  exclude: ["code.Rmd", "playground"]
+  # Reference index grouped by topic (matched against Rd file stems/aliases).
+  manual:
+    Members: [get_members, get_member_parties, get_current_party]
+    Debates and transcripts: [get_debates, get_debate_record, get_debate_text]
+    Questions: [get_questions]
+    Divisions (votes): [get_divisions, get_division_votes]
+    Legislation: [get_legislation]
+    Reference data: [get_houses, get_parties, get_constituencies]
+    Large queries: [fetch_windowed]
+    Caching: [oir_cache_clear, oir_cache_info]
+
+output:
+  html:
+    meta:
+      include_after: "_footer.md"
+    options:
+      number_sections: true

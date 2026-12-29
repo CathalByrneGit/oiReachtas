@@ -2,6 +2,8 @@
 
 An R package for interacting with the [Houses of the Oireachtas Open Data API](https://api.oireachtas.ie/).
 
+**Documentation: <https://cathalbyrnegit.github.io/oiReachtas/>**: ten worked analyses (articles), the function reference (manual) and the changelog.
+
 ## Overview
 
 `oiReachtas` provides a clean, tidy interface to Ireland's parliamentary open data. All functions return [tibbles](https://tibble.tidyverse.org/) ready for downstream analysis — sentiment analysis of debates, member activity tracking, voting patterns, legislative research, and more.

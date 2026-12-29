@@ -1,0 +1,80 @@
+name: Build and deploy package site
+
+on:
+  push:
+    branches: ["main", "master"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - uses: yihui/actions/setup-r-dependencies@9d8ab284cbf53e1dfd4a9508b45b141dcd2f64ab
+        with:
+          dependencies: 'Depends, Imports'
+          extra-packages: litedown xfun
+          r-universe: yihui
+
+      # litedown reads the installed Rd metadata and renders the source
+      # vignettes. Their code chunks are not evaluated (they call the live
+      # API), so the Suggests used only inside them need not be installed.
+      - name: Install the package
+        run: R CMD INSTALL .
+
+      - uses: yihui/actions/litedown-site@9d8ab284cbf53e1dfd4a9508b45b141dcd2f64ab
+        with:
+          site-dir: 'site'
+          # The action always copies litedown's template playground/ in; the
+          # package needs the live API, so drop it. The default cleanup is
+          # extended, not replaced.
+          cleanup: 'rm -f *.Rmd *.yml _* articles/*.Rmd doc/*.Rmd && rm -rf playground'
+
+      - name: Verify the homepage, reference and every article
+        run: |
+          set -eu
+          for page in index manual articles; do
+            test -s "site/$page.html"
+          done
+          for guide in vignettes/*.Rmd; do
+            test -s "site/articles/$(basename "$guide" .Rmd).html"
+          done
+
+      # PR builds: upload the rendered site as a downloadable preview artifact.
+      - if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: site-preview
+          path: 'site'
+
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

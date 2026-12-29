@@ -1,20 +1,18 @@
 ---
 title: "Ministerial Responsiveness: Deflection, Verbosity, and Clarity in Oral Questions"
-output: rmarkdown::html_vignette
+output:
+  litedown::html_format:
+    meta:
+      css: ["@default"]
 vignette: >
   %\VignetteIndexEntry{Ministerial Responsiveness: Deflection, Verbosity, and Clarity in Oral Questions}
-  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEngine{litedown::vignette}
   %\VignetteEncoding{UTF-8}
 ---
 
-```{r setup, include=FALSE}
-knitr::opts_chunk$set(
-  collapse  = TRUE,
-  comment   = "#>",
-  eval      = FALSE,
-  fig.width  = 9,
-  fig.height = 6
-)
+```{r}
+#| include = FALSE
+litedown::reactor(collapse = TRUE, comment = "#>", eval = FALSE, fig.width = 9, fig.height = 6)
 ```
 
 > **Note:** All code chunks require a live internet connection. Fetching
@@ -762,6 +760,6 @@ combined scorecard in Section 7 is the most informative single view — minister
 in the top-right quadrant (high cosine similarity, high readability) are both
 responsive and accessible, which is the democratic ideal for oral question time.
 
-```{r session-info, include=TRUE, eval=TRUE}
+```{r session-info, eval=FALSE}
 sessionInfo()
 ```

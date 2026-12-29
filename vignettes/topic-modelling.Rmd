@@ -1,20 +1,18 @@
 ---
 title: "Topic Modelling of Parliamentary Questions"
-output: rmarkdown::html_vignette
+output:
+  litedown::html_format:
+    meta:
+      css: ["@default"]
 vignette: >
   %\VignetteIndexEntry{Topic Modelling of Parliamentary Questions}
-  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEngine{litedown::vignette}
   %\VignetteEncoding{UTF-8}
 ---
 
-```{r setup, include=FALSE}
-knitr::opts_chunk$set(
-  collapse = TRUE,
-  comment  = "#>",
-  eval     = FALSE,   # live internet connection required
-  fig.width  = 8,
-  fig.height = 5
-)
+```{r}
+#| include = FALSE
+litedown::reactor(collapse = TRUE, comment = "#>", eval = FALSE, fig.width = 8, fig.height = 5)
 ```
 
 > **Note:** All code chunks require a live internet connection. The oiReachtas

@@ -1,20 +1,18 @@
 ---
 title: "Voting Cohesion: Clustering Members by Division Vote Similarity"
-output: rmarkdown::html_vignette
+output:
+  litedown::html_format:
+    meta:
+      css: ["@default"]
 vignette: >
   %\VignetteIndexEntry{Voting Cohesion: Clustering Members by Division Vote Similarity}
-  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEngine{litedown::vignette}
   %\VignetteEncoding{UTF-8}
 ---
 
-```{r setup, include=FALSE}
-knitr::opts_chunk$set(
-  collapse  = TRUE,
-  comment   = "#>",
-  eval      = FALSE,
-  fig.width  = 9,
-  fig.height = 6
-)
+```{r}
+#| include = FALSE
+litedown::reactor(collapse = TRUE, comment = "#>", eval = FALSE, fig.width = 9, fig.height = 6)
 ```
 
 > **Note:** All code chunks require a live internet connection.

@@ -1,18 +1,18 @@
 ---
 title: "Legislative Tracking: From Introduction to Enactment"
-output: rmarkdown::html_vignette
+output:
+  litedown::html_format:
+    meta:
+      css: ["@default"]
 vignette: >
   %\VignetteIndexEntry{Legislative Tracking: From Introduction to Enactment}
-  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEngine{litedown::vignette}
   %\VignetteEncoding{UTF-8}
 ---
 
-```{r setup, include=FALSE}
-knitr::opts_chunk$set(
-  collapse  = TRUE,
-  comment   = "#>",
-  eval      = FALSE   # all chunks require a live internet connection
-)
+```{r}
+#| include = FALSE
+litedown::reactor(collapse = TRUE, comment = "#>", eval = FALSE)
 ```
 
 > **Note:** Every code block in this vignette makes live API calls. Run them
