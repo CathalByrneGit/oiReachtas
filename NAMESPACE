@@ -2,9 +2,11 @@
 
 export(fetch_windowed)
 export(get_constituencies)
+export(get_current_party)
 export(get_debate_record)
 export(get_debate_text)
 export(get_debates)
+export(get_division_votes)
 export(get_divisions)
 export(get_houses)
 export(get_legislation)
@@ -14,4 +16,8 @@ export(get_parties)
 export(get_questions)
 export(oir_cache_clear)
 export(oir_cache_info)
-
+importFrom(rlang,
+  "%||%",
+  abort
+)
+importFrom(stats,setNames)

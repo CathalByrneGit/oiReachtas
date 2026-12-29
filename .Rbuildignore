@@ -1,0 +1,12 @@
+^.*\.Rproj$
+^\.Rproj\.user$
+^\.claude$
+^test\.xml$
+^\.github$
+^\.Rhistory$
+^\.RData$
+^_pkgdown\.yml$
+^docs$
+^pkgdown$
+^\.github$
+^tests/testthat/fixtures/record-fixtures\.R$

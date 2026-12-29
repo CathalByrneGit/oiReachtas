@@ -102,3 +102,27 @@ Data are provided under the [Oireachtas (Open Data) PSI Licence](https://www.oir
 - API root: <https://api.oireachtas.ie/v1>
 - Data files: <https://data.oireachtas.ie>
 - Contact: open.data@oireachtas.ie
+
+## Logging
+
+The package is quiet by default. To see each request, HTTP status and pagination step:
+
+```r
+options(oiReachtas.verbose = TRUE)
+```
+
+## Large queries and the 10,000-record cap
+
+The API returns at most 10,000 records for any single query. Long date ranges on busy endpoints (written questions are about 4,000 a month) are therefore silently cut off. The package warns when a fetch hits the cap, and `fetch_windowed()` avoids it by splitting the range:
+
+```r
+qs <- fetch_windowed(
+  get_questions,
+  date_start    = "2023-01-01",
+  date_end      = "2023-12-31",
+  window_months = 1,
+  question_type = "written",
+  limit         = 100,
+  all_pages     = TRUE
+)
+```
