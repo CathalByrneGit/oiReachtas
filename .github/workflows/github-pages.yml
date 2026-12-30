@@ -28,8 +28,9 @@ jobs:
         with:
           dependencies: 'Depends, Imports'
           # litedown/xfun build the site; the rest are used by the articles that
-          # are executed live (legislative-tracking, voting-cohesion, member-profiling).
-          extra-packages: litedown xfun ggplot2 ggrepel scales tidyr tidytext uwot patchwork stringr
+          # are executed (legislative-tracking, voting-cohesion, member-profiling,
+          # agenda-shift).
+          extra-packages: litedown xfun knitr ggplot2 ggrepel scales tidyr tidytext uwot patchwork stringr
           r-universe: yihui
 
       # litedown reads the installed Rd metadata and renders the source
